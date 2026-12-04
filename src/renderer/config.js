@@ -1047,15 +1047,8 @@ export const STEM_ANCHOR_ABOVE = MAGY;   // 86 · taara stems hang to here
 
 // ---------- The repeat mark ----------
 //
-// DRAWN, like the notes and the rests — not fetched. It used to be an <image>
-// pointing at symbols/repeat_*.svg, cropped to one half by a nested viewBox,
-// and that cost three things at once: an external raster of a hairline at row
-// scale antialiases to grey, so the brace read as a smudge beside ink-black
-// notation; exportSVG() writes the row markup out on its own, so the relative
-// href resolved against nothing and the marks vanished from every exported
-// SVG; and pdf.js needed a preload-and-absolutize dance to get them into a
-// page at all. The artwork stays in symbols/ — it is what these numbers were
-// measured off — but nothing reads it any more.
+// DRAWN, like the notes and the rests — not fetched. The artwork in symbols/
+// is what these numbers were measured off; nothing reads it.
 //
 // The mark is a bracket — a vertical with a flare splaying off each end into
 // the music it encloses — plus a stack of dots saying how many times through.

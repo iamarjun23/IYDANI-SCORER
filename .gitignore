@@ -71,3 +71,6 @@ Thumbs.db
 Desktop.ini
 *.swp
 *~
+
+.claude/settings.local.json
+.claude/hooks/

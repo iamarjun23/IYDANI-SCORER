@@ -1136,12 +1136,7 @@ export function restMark(x, restName, ink = STAFF.noteInk) {
 const REP_HIT_PAD = 3.5;
 
 // One half of a repeat mark, drawn at `x` staff units — the same way a note
-// and a rest are drawn, and for the same reason. It used to be an <image>
-// pointing at symbols/repeat_*.svg with a nested viewBox cropping one half out
-// of the 40-wide pair, which lost the mark to exportSVG() entirely (a relative
-// href in a file that is written out on its own resolves against nothing) and
-// rasterised a hairline at row scale, so on the sheet it read as a grey smudge
-// beside ink-black notation. See the repeat block in config.js.
+// and a rest are drawn. See the repeat block in config.js.
 //
 // An opening mark brackets to the RIGHT, into the music it encloses; a closing
 // one to the left. Both are ONE path — tip, corner, corner, tip — so the
@@ -1693,7 +1688,34 @@ export function render() {
   document.dispatchEvent(new CustomEvent('score:rendered'));
 }
 
+// Row markup by content. Building a row's SVG string was ~60% of every
+// keystroke at 2,500 notes (30 ms of 55 at 6x CPU) though an edit changes one
+// row; the key below costs ~10x less than the markup it stands in for. It names
+// everything rowSVG/rowMarkup read besides the row: gutter number, view flags,
+// time-signature group edges, break/selection state, and the playhead — but
+// only for a row the playhead is actually in, so playback does not bust the rest.
+// ponytail: clear-all at 600 rows, an LRU only if scores far past that are common.
+const markupCache = new Map();
+function playheadIn(row) {
+  const hl = state.hlIndex, at = state.hlAt;
+  return row.boxes.some(b => b.entries.some(e =>
+    (hl != null && e.index === hl) || (at != null && at >= e.at && at < e.at + e.units)));
+}
+
 function rowMarkup(rows, i) {
+  const next = rows[i + 1];
+  const key = [i, state.lastBreak, state.showNames ? 1 : 0, state.selBar, boxUnits(),
+    groupEdges().join(), next && next.brk ? next.brkOrd : '',
+    playheadIn(rows[i]) ? `${state.hlIndex}|${state.hlAt}` : '', JSON.stringify(rows[i])].join('\u0002');
+  let html = markupCache.get(key);
+  if (html === undefined) {
+    if (markupCache.size > 600) markupCache.clear();
+    markupCache.set(key, html = buildRowMarkup(rows, i));
+  }
+  return html;
+}
+
+function buildRowMarkup(rows, i) {
   const row = rows[i];
   const yMin = rowExtent(row).yMin;
   // The badge belongs to the row the break falls AFTER, so it reads as the

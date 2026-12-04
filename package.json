@@ -1,7 +1,7 @@
 {
   "name": "iydani-scorer",
   "productName": "IYDANI",
-  "version": "0.22.7",
+  "version": "0.22.8",
   "description": "IYDANI SCORER — Write - N - Read - N - Play. Desktop DNG notation editor.",
   "main": "src/main.js",
   "author": {
@@ -15,9 +15,8 @@
     "build": "electron-builder --win --x64",
     "build:portable": "electron-builder --win portable --x64",
     "build:installer": "electron-builder --win nsis --x64",
-    "build:mac": "electron-builder --mac",
     "dist": "electron-builder --win --x64 --publish never",
-    "release": "node -e \"const v='v'+require('./package.json').version,x=c=>require('child_process').execSync(c,{stdio:'inherit'});x('git tag '+v);x('git push origin HEAD '+v)\"",
+    "release": "node tools/release.mjs",
     "dist:mac": "electron-builder --mac --publish never",
     "check": "node tools/check-imports.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
@@ -31,8 +30,6 @@
     "electron-builder": "^25.1.8"
   },
   "dependencies": {
-    "@breezystack/lamejs": "^1.2.7",
-    "electron-updater": "^6.8.11",
-    "webmidi": "^3.3.1"
+    "electron-updater": "^6.8.11"
   }
 }

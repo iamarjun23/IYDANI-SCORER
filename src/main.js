@@ -6,6 +6,36 @@ const { setupAutoUpdater } = require('./updater');
 
 const isDev = !app.isPackaged;
 
+// Everything the app says goes to <userData>/logs/app.log as well as the
+// console: the main process's console (the updater), its crashes, and the
+// renderer's console and crashes, so a user's report can come with a file.
+// ponytail: one rollover to app.old.log at 5 MB; a log library if that is ever too little.
+const LOG_DIR = path.join(app.getPath('userData'), 'logs');
+const LOG_FILE = path.join(LOG_DIR, 'app.log');
+try {
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+  if (fs.statSync(LOG_FILE, { throwIfNoEntry: false })?.size > 5e6) {
+    fs.renameSync(LOG_FILE, path.join(LOG_DIR, 'app.old.log'));
+  }
+} catch { /* logging must never stop the app starting */ }
+
+function logLine(source, level, text) {
+  try {
+    fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} [${source}] ${level}: ${text}\n`);
+  } catch { /* disk full or read-only: drop the line */ }
+}
+
+for (const level of ['log', 'info', 'warn', 'error']) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    original(...args);
+    logLine('main', level, args.map((a) => (a instanceof Error ? a.stack : typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+  };
+}
+process.on('uncaughtException', (err) => logLine('main', 'crash', err?.stack || String(err)));
+process.on('unhandledRejection', (err) => logLine('main', 'rejection', err?.stack || String(err)));
+logLine('main', 'info', `start ${app.getVersion()} electron ${process.versions.electron} ${process.platform}`);
+
 // Note samples are served over their own scheme instead of being read with
 // fetch() from file://, which Chromium refuses. Declaring it standard+secure
 // also keeps it out of the way of the CSP's 'self'.
@@ -108,6 +138,12 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('resize', () => scaleToWindow(win));
   win.webContents.on('did-finish-load', () => scaleToWindow(win));
+  win.webContents.on('console-message', (e) => {
+    const where = e.sourceId ? ` (${path.basename(e.sourceId)}:${e.lineNumber})` : '';
+    logLine('renderer', e.level, e.message + where);
+  });
+  win.webContents.on('render-process-gone', (_e, details) => logLine('renderer', 'crash', JSON.stringify(details)));
+  win.on('unresponsive', () => logLine('renderer', 'warn', 'window unresponsive'));
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) {
@@ -184,10 +220,10 @@ function applyCsp() {
           [
             "default-src 'self'",
             "script-src 'self'",
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-            "font-src 'self' https://fonts.gstatic.com data:",
+            "style-src 'self' 'unsafe-inline'",
+            "font-src 'self' data:",
             "img-src 'self' data: file: blob:",
-            `connect-src 'self' dng: https://fonts.googleapis.com https://fonts.gstatic.com https://clients3.google.com`,
+            `connect-src 'self' dng: https://clients3.google.com`,
             "media-src 'self' blob: dng:",
             "object-src 'none'",
             "base-uri 'self'",
