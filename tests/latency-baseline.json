@@ -1,0 +1,64 @@
+{
+  "taken": "2026-12-04T21:46:38.451Z",
+  "results": {
+    "keys 16ths@160 metro off": {
+      "keysMissed": 0,
+      "redrawsPerKey": 1.02,
+      "keyLateP50": 6,
+      "keyLateP95": 13.7,
+      "keyLateMax": 16.1
+    },
+    "keys 16ths@160 metro fill": {
+      "keysMissed": 0,
+      "redrawsPerKey": 1.15,
+      "keyLateP50": 9.9,
+      "keyLateP95": 24.2,
+      "keyLateMax": 27.2
+    },
+    "keys trill 50ms metro fill": {
+      "keysMissed": 0,
+      "redrawsPerKey": 2.02,
+      "keyLateP50": 12.6,
+      "keyLateP95": 21.7,
+      "keyLateMax": 22.6
+    },
+    "metro alone": {
+      "clicks": 12,
+      "clicksLate": 0,
+      "leadMinMs": 220,
+      "intervalErrMaxMs": 0
+    },
+    "metro, 40ms jank every 100": {
+      "clicks": 12,
+      "clicksLate": 0,
+      "leadMinMs": 225.3,
+      "intervalErrMaxMs": 0
+    },
+    "metro, 120ms jank every 500": {
+      "clicks": 13,
+      "clicksLate": 0,
+      "leadMinMs": 217.3,
+      "intervalErrMaxMs": 0
+    },
+    "metro, 200ms jank every 1s": {
+      "clicks": 12,
+      "clicksLate": 0,
+      "leadMinMs": 220,
+      "intervalErrMaxMs": 0
+    },
+    "metro + fast keys": {
+      "clicks": 12,
+      "clicksLate": 0,
+      "leadMinMs": 218.7,
+      "intervalErrMaxMs": 0,
+      "keyLateP95": 23.4,
+      "keyLateMax": 25
+    },
+    "metro: keys on the click": {
+      "alignKeys": 8,
+      "alignErrMaxMs": 0.1,
+      "outputLatencyMs": 13.8,
+      "baseLatencyMs": 2.7
+    }
+  }
+}

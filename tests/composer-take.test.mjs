@@ -364,5 +364,44 @@ for (const early of [5, 20, 40, 80, 150]) {
   stopMetronomeEntry();
 }
 
+// ---------- one undo step per played phrase ----------
+//
+// A phrase played live is ONE undo, as Logic undoes a recording pass — rests
+// the metronome wrote inside it included. It used to snapshot every key (and
+// twice when rests went in first), so a 60-key take filled the 120-deep stack
+// by itself and could not be undone to before it. The settle timer is a no-op
+// here, so state.entering is set by hand where the real one would clear it.
+{
+  const { undo } = await import('../src/renderer/history.js');
+  const PH = [[0, 1], [2, 2.5], [5, 0.5], [6, 1]];   // rests between, so the first-key snapshot path runs
+  state.entering = false;
+  take(96, PH);
+  is(state.hist.length, 1, 'a whole phrase with rests in it is ONE snapshot');
+  undo();
+  is(state.notes, [], 'one undo takes the whole phrase back');
+
+  // A pause long enough for live entry to settle starts a new step: two
+  // phrases are two undos, and the first one survives undoing the second.
+  state.entering = false;
+  take(96, PH);
+  const first = JSON.stringify(state.notes);
+  state.entering = false;                            // the settle after phrase one
+  closeMetronomeSilence();
+  const i = addNote(0, { playSound: false });
+  startHoldPromotion(i, state.sym)();
+  is(state.hist.length, 2, 'a phrase after the settle is its own snapshot');
+  undo();
+  is(JSON.stringify(state.notes), first, 'undoing phrase two leaves phrase one');
+
+  // Not live: an edit made with no entry session still snapshots every time.
+  state.entering = false;
+  state.metroOn = false;
+  state.notes = []; state.hist = [];
+  addNote(0, { playSound: false });
+  addNote(1, { playSound: false });
+  is(state.hist.length, 2, 'notes added outside live entry are one undo each');
+  stopMetronomeEntry();
+}
+
 stopMetronomeEntry();
 console.log(`composer-take: ${checks} checks passed`);

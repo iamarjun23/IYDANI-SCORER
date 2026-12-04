@@ -38,9 +38,12 @@ import {
 } from './midi-clock.js';
 
 // Matched to playback.js — the two transports have to lay their sound down the
-// same way or they will not agree at the same bpm.
+// same way or they will not agree at the same bpm. 250 ms ahead, not 150: a
+// main-thread pause longer than the window makes the next click LATE (measured
+// once, a 700 ms stall put one 116 ms off the beat), and 150 left only that
+// much cover. The cost is a tempo change taking up to 250 ms to be heard.
 const TICK_MS = 25;
-const SCHEDULE_AHEAD = 0.15;
+const SCHEDULE_AHEAD = 0.25;
 const LEAD_IN = 0.08;
 
 let timer = null;

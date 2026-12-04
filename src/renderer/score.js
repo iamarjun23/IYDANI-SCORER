@@ -129,6 +129,21 @@ function appendRest(sym) {
   state.notes.push({ type: 'rest', sym, dur: sd.dur });
 }
 
+// ONE UNDO STEP PER PLAYED PHRASE, as Logic undoes a recording pass. While
+// live entry is on (state.entering: from the first key until ENTRY_SETTLE_MS
+// after the last one comes up) no further snapshot is taken, so Ctrl+Z takes
+// back the whole phrase. It used to snapshot every key, and twice for a key
+// whose rests went in first: a 60-key take filled the 120-deep stack on its
+// own, pushed every earlier edit out of reach, and still could not be undone
+// to before it. `snapTaken` marks the one snapshot the FIRST key of a phrase
+// takes when closeMetronomeSilence() writes its rests ahead of addNote().
+let snapTaken = false;
+function entrySnap() {
+  if (state.entering || snapTaken) return;
+  pushHist();
+  snapTaken = true;
+}
+
 // `head` and `oct` default to the sidebar/selector state, but the keyboard
 // passes both explicitly: the letter row decides the sthayi, and Shift decides
 // whether the goli is filled.
@@ -138,10 +153,12 @@ export function addNote(svi, {
   // Counting in: the key is heard, nothing is written — recording opens on the
   // downbeat after the count (startTakeAt()), as Logic's count-in does.
   if (state.countingIn) {
+    snapTaken = false;
     if (playSound) pluck(freqOf(semiOf(svi, head), oct));
     return null;
   }
-  pushHist();
+  entrySnap();
+  snapTaken = false;
   state.preset = null;
   const symKey = SOUND[sym] ? sym : 'bindu';
   const sd = SOUND[symKey];
@@ -785,7 +802,8 @@ function flushIdle(all = false) {
     if (!all && have < room) break;
     const take = Math.min(room, have);
     if (take < 1) break;
-    if (!wrote) pushHist();
+    // Rests a click writes inside a phrase belong to that phrase's undo step.
+    if (!wrote && !state.entering) pushHist();
     for (const rest of padRests(take, used)) state.notes.push(rest);
     metroEntry.idleUnits -= take;
     wrote = true;
@@ -808,6 +826,7 @@ export function closeMetronomeSilence(pressedAt) {
   // note follows straight on — at the user's word ("it should play next to each
   // other"). An invisible one-beat-a-second ruler wrote every pause as rests.
   pendingRaw = null;
+  snapTaken = false;   // a new key: any earlier key's snapshot mark is spent
   if (state.countingIn || !state.metroOn || state.fill !== 'metro') {
     // No take grid here, but the hand-off still holds: a key still down ends
     // where the next one starts. Left growing, it kept lengthening underneath
@@ -870,7 +889,7 @@ export function closeMetronomeSilence(pressedAt) {
   const now = totalUnits();
   const last = state.notes[state.notes.length - 1];
   if (onset > now) {
-    pushHist();
+    entrySnap();
     for (const rest of padRests(onset - now, now % TIME_UNITS_PER_BEAT)) state.notes.push(rest);
   } else if (onset < now && last?.type === 'note') {
     // The last note's release rounded past this onset: it ends here.

@@ -31,7 +31,7 @@ import { beginFollow, endFollow, followPlayhead } from './follow.js';
 // The window has to comfortably cover the gap between runs plus any frame the
 // redraw might block for.
 const TICK_MS = 25;
-const SCHEDULE_AHEAD = 0.15;
+const SCHEDULE_AHEAD = 0.25;   // matched to metronome.js, which says why
 // Enough of a delay before the first note that the first window is scheduled
 // ahead of the clock like every other one.
 const LEAD_IN = 0.08;
