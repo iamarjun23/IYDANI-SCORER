@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { Mp3Encoder } from '@breezystack/lamejs';
+import { readFileSync } from 'node:fs';
+import { runInThisContext } from 'node:vm';
+// The vendored IIFE the app loads, not an npm package CI never installs.
+const { Mp3Encoder } = runInThisContext(readFileSync(new URL('../src/renderer/vendor/lamejs.iife.js', import.meta.url), 'utf8') + ';lamejs');
 import { floatToInt16, encodeAudioBufferToMp3 } from '../src/renderer/mp3-encoder.js';
 
 assert.deepEqual(
