@@ -297,6 +297,22 @@ ok(led.length >= 3, `a Start must be followed by beats — got ${led.length}`);
 near(led[0], startAt - T0, 'beat 0 is the Start itself');
 near(led[1] - led[0], 500, 'and the count runs on from there');
 
+// ---------- under playback there is ONE count, the score's ----------
+//
+// Playback sounds its own clicks on the score's beats. Clicking on the
+// keyboard's beats as well put two counts in the room at different phases —
+// reported from the field as the metronome and the playing not being in sync.
+
+started = [];
+state.playing = true;
+pulses(72);
+is(beats().length, 0, 'while the score plays, the followed click stands down');
+is(state.midiClockBpm, BPM, 'the tempo is still followed');
+state.playing = false;
+started = [];
+pulses(48);
+ok(beats().length >= 1, 'and the followed click comes back when playback stops');
+
 // ---------- Stop puts back the metronome it took over ----------
 
 kbd.fire('stop', { timestamp: perfNow });

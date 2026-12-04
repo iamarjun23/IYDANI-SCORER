@@ -43,7 +43,7 @@ function updateTalaLine() {
 
 export function loadDoc(i) {
   setActiveDoc(i);
-  // Every tab passes here — the autosave on launch and an opened lesson among
+  // Every tab passes here — the autosave on launch and an opened file among
   // them — so this is where outside data is checked. See safeScore().
   const d = safeScore(docs[i]);
   state.notes = d.notes;
@@ -57,9 +57,6 @@ export function loadDoc(i) {
   state.bpm = d.bpm || BPM;
   state.hist = [];
   state.future = [];
-  // A lesson belongs to the tab it was opened in; cowork.js sets it again
-  // after loading the lesson's own tab.
-  if (state.lesson) { state.lesson = null; document.dispatchEvent(new Event('lesson:changed')); }
   updateUndoButtons();
   document.getElementById('titleVal').textContent = state.title;
   document.getElementById('bpmVal').value = state.bpm;

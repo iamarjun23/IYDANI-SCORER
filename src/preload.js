@@ -8,39 +8,14 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('hamsleka', {
   platform: process.platform,
   versions: {
-    app: '0.22.5',
+    app: '0.22.6',
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     node: process.versions.node,
   },
-  // Public deployment endpoints (Cognito pool, API URL, scores bucket). Read
-  // from src/aws-config.json in the main process — the same file the CSP is
-  // built from, so the renderer cannot be handed a host it is not allowed to
-  // reach.
-  awsConfig: () => ipcRenderer.invoke('config:aws'),
-
-  // The OS keystore, for the refresh token and nothing else. The main process
-  // enforces which keys are permitted (src/secure-store.js); this side only
-  // passes the name through. Nothing here can read the whole store, and no key
-  // outside that list resolves.
-  secureStore: {
-    get: (key) => ipcRenderer.invoke('secure:get', key),
-    set: (key, value) => ipcRenderer.invoke('secure:set', key, value),
-    delete: (key) => ipcRenderer.invoke('secure:delete', key),
-    available: () => ipcRenderer.invoke('secure:available'),
-  },
-
-  // iydani:// links coming back from the system browser after a payment.
-  // `initial` covers the cold-start case, where the link is what launched the
-  // app and no event will ever fire for it.
-  deepLink: {
-    initial: () => ipcRenderer.invoke('deeplink:initial'),
-    on: (callback) => {
-      const subscription = (_event, link) => callback(link);
-      ipcRenderer.on('deeplink', subscription);
-      return () => ipcRenderer.removeListener('deeplink', subscription);
-    },
-  },
+  // Write the sheet to a PDF through the print layout; resolves to the saved
+  // file's name, or null if the Save dialog was cancelled.
+  exportPdf: (name) => ipcRenderer.invoke('pdf:export', name),
 
   // The name a file was saved under, as chosen in the Save dialog — the
   // basename only. Fires for every download, exports included.

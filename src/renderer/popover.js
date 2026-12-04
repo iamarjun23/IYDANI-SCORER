@@ -1,4 +1,4 @@
-// Shared popover singleton. menus, language picker, cowork, zoom and tala
+// Shared popover singleton. menus, language picker, zoom and tala
 // menus all anchor to the same #pop element.
 
 let popEl = null;

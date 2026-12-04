@@ -30,7 +30,7 @@
 import { state } from './state.js';
 import { beatSeconds as tempoBeat } from './config.js';
 import { beatsPerBox, isGroupStart } from './timesig.js';
-import { onMetronomeTick, stopMetronomeEntry } from './score.js';
+import { onMetronomeTick, startTakeAt, stopMetronomeEntry } from './score.js';
 import { audioCtx, audioNow, perfTimeForAudio } from './audio.js';
 import { clockSink, sendClockAt, sendClockStart, sendClockStop } from './midi-out.js';
 import {
@@ -73,6 +73,22 @@ let nextAnchor = null;
 // one question, so the dock cannot claim an alignment the pump would not use.
 let anchorAt = null;
 let anchorPer = null;
+// COUNT-IN: the beat number recording opens on — the first downbeat after one
+// whole cycle of clicks. Set when the grid is anchored, so it is counted from
+// the click the player actually hears first. null when not counting.
+let countUntil = null;
+// The score's grid, handed back by playback when it stops: beat `beat` of the
+// score fell at audio time `at`, `per` apart. The standalone count re-anchors
+// ON it instead of at now + LEAD_IN, which started a new count at an arbitrary
+// phase the moment a song ended — measured 112 ms off the song's next beat at
+// 72 bpm, heard as the beat stumbling at the end. Consumed once.
+let handoff = null;
+
+// Called by playback.js as it stops. Only a running metronome takes it.
+export function resumeCountAt(at, beatNo) {
+  handoff = state.metroOn && Number.isFinite(at)
+    ? { at, beat: beatNo, per: beatSeconds() } : null;
+}
 
 export function anchorHeld() {
   return anchorAt != null && anchorPer > 0 && Math.abs(beatSeconds() - anchorPer) < 1e-9;
@@ -399,6 +415,7 @@ function setBtnState(on) {
   const btn = document.getElementById('metroBtn');
   if (!btn) return;
   btn.classList.toggle('on', on);
+  btn.classList.toggle('counting', on && !!state.countingIn);
   btn.title = `Metronome — ${currentSound().name}`;
 }
 
@@ -440,6 +457,9 @@ function onTalaChanged() {
 export function startMetronome() {
   if (state.metroOn) return;
   state.metroOn = true;
+  // Keys sound but write nothing until the count is over — see addNote().
+  state.countingIn = !!state.countIn && state.fill === 'metro';
+  countUntil = null;
   setBtnState(true);
   document.addEventListener('tala:changed', onTalaChanged);
 
@@ -467,6 +487,9 @@ export function startMetronome() {
     if (followingClock()) {
       when = null;
       stopDriving();
+      // The keyboard's clock is counting, not ours: there is no count of ours
+      // to wait out, so recording is open as it is without a count-in.
+      if (state.countingIn) { state.countingIn = false; setBtnState(true); }
       return;
     }
 
@@ -479,6 +502,14 @@ export function startMetronome() {
       if (nextAnchor != null && nextAnchor > now - 0.25) {
         when = nextAnchor;
         beat = 0;
+      } else if (handoff && Math.abs(handoff.per - beatSeconds()) < 1e-9) {
+        // Carry on the count the score was keeping: its next beat from now,
+        // with its beat NUMBER, so the accent stays on the division lines.
+        // k may be negative: `at` is the next beat playback had not yet
+        // queued, and the ones it had queued were cancelled as it stopped.
+        const k = Math.ceil((now - handoff.at) / handoff.per);
+        when = handoff.at + k * handoff.per;
+        beat = handoff.beat + k;
       } else if (anchorHeld()) {
         // A grid placed by hand, projected forward to the next of ITS beats at
         // or after now. The beat NUMBER carries too, so the accent lands where
@@ -491,7 +522,16 @@ export function startMetronome() {
         beat = 0;
       }
       nextAnchor = null;
+      handoff = null;
       stopDriving();     // a new origin is a new Start, not a continuation
+      // One whole cycle from here, landing on a downbeat. Re-taken on every
+      // re-anchor while still counting, so a count interrupted by playback or
+      // a metre change starts over rather than ending on a beat number from
+      // the grid that was abandoned.
+      if (state.countingIn) {
+        const n = beatsPerCycle();
+        countUntil = beat + n - (((beat % n) + n) % n);
+      }
     }
 
     // Before the clicks, so the instrument gets this window's Start ahead of
@@ -499,6 +539,17 @@ export function startMetronome() {
     driveClock(now, SCHEDULE_AHEAD, when);
 
     while (when < now + SCHEDULE_AHEAD) {
+      if (state.countingIn && beat === countUntil) {
+        // Recording opens at the moment this downbeat is HEARD, the same
+        // moment onMetronomeTick() is told about it.
+        const heard = perfTimeForAudio(when);
+        countUntil = null;
+        setTimeout(() => {
+          if (!state.metroOn || !state.countingIn) return;
+          startTakeAt(heard);
+          setBtnState(true);
+        }, Math.max(0, (when - audioNow()) * 1000));
+      }
       emitBeat(beat, when);
       beat += 1;
       when += beatSeconds();
@@ -548,6 +599,8 @@ export function stopMetronome() {
   // under a score that is still playing.
   if (!state.playing) stopDriving();
   stopMetronomeEntry();
+  countUntil = null;
+  handoff = null;
   setBtnState(false);
 }
 

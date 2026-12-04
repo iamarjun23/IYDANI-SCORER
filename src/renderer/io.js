@@ -20,8 +20,7 @@ function safeName(s) {
   return (s || 'untitled').replace(/\s+/g, '_');
 }
 
-// The score as the .dng.json carries it. A lesson is exactly this, which is why
-// cowork.js reads it too: a lesson file IS a score file.
+// The score as the .dng.json carries it.
 export function scoreData() {
   // Save the expanded score so the rests padding a partly-filled box are in
   // the file. Repeat marks come back remapped onto the expanded indices, so

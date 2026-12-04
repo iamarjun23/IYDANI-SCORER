@@ -7,7 +7,7 @@
 // by the tests, where there is no localStorage at all.
 
 import { state } from './state.js';
-import { INSTRUMENTS, DEFAULT_INSTRUMENT } from './config.js';
+import { INPUT_DELAYS } from './config.js';
 
 const STORE_KEY = 'dng.settings.v1';
 
@@ -22,6 +22,9 @@ const DEFAULTS = {
   // played note keeps the timing it was played with until a coarser grid is
   // asked for.
   quantize: 1,
+  // Input delay and count-in — see state.js.
+  inputLatency: 0,
+  countIn: false,
   // Where playback sounds. 'internal' by default: the app must make a sound on
   // its own, with no instrument plugged in, and a saved 'device' would be
   // silent on a machine whose keyboard is not connected. deviceSink() falls
@@ -47,8 +50,6 @@ const DEFAULTS = {
   pageView: true,
   // The right rail's section panel minimized to a strip — see inspector.js.
   railMin: false,
-  // Which recordings play the notes — see INSTRUMENTS in config.js.
-  instrument: DEFAULT_INSTRUMENT,
 };
 
 // A value is either one of a fixed list, or checked by a function when it has
@@ -57,6 +58,8 @@ const DEFAULTS = {
 const ALLOWED = {
   holdWrites: ['time', 'fixed', 'palette'],
   quantize: [1, 2, 4, 8],
+  inputLatency: INPUT_DELAYS,
+  countIn: [true, false],
   midiSink: ['internal', 'device'],
   // 'drive' was a previous third choice. Treat an old saved value as the
   // default so every installation now has the same two visible choices.
@@ -66,7 +69,6 @@ const ALLOWED = {
   lang: ['en', 'kn', 'hi', 'te', 'ta'],
   pageView: [true, false],
   railMin: [true, false],
-  instrument: INSTRUMENTS.map(i => i.id),
 };
 
 const midiByte = n => (Number.isInteger(n) && n >= 0 && n <= 127 ? n : null);

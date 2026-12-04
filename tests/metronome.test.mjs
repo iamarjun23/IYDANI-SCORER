@@ -12,7 +12,7 @@
 //     than from the start of the score.
 //
 // So this drives the REAL startPlay() against a recording AudioContext stub —
-// the approach tests/pdf.test.mjs takes with jsPDF — and reads back every time
+// and reads back every time
 // the audio graph was told to make a sound. The notes are silent under test
 // (no samples to play), so the voices that do get built are the clicks, and
 // their start times ARE the click grid.
@@ -56,9 +56,12 @@ class FakeNode {
   start(t) {
     assert.ok(Number.isFinite(t), 'a voice was scheduled at a non-finite time');
     assert.ok(t >= 0, `a voice was scheduled at ${t}, before the clock started`);
-    started.push({ at: t, ctx: this.owner, freq: this.frequency.v });
+    this.rec = { at: t, ctx: this.owner, freq: this.frequency.v };
+    started.push(this.rec);
   }
-  stop() {}
+  // stop() with no time is a CANCEL — stopScheduledClicks() — and a cancelled
+  // voice never sounds. stop(t) is a voice's own scheduled end.
+  stop(t) { if (t === undefined && this.rec && this.rec.at > this.owner.currentTime) this.rec.cancelled = true; }
 }
 class FakeCtx {
   constructor() {
@@ -206,8 +209,13 @@ for (const bpm of [40, 60, 72, 96, 120, 168, 208]) {
 
 // ---------- the count stops with the music ----------
 
+// Eight beats of music, then ONE click on the beat the music ends on and no
+// more: the metronome is on, so the count carries on from there (the
+// standalone loop takes it over at stop), and that beat is gone by the time
+// playback notices the end — playback is the only one who can sound it.
 const eight = play({ bpm: 120, beats: 8 });
-is(eight.length, 8, 'the metronome ticked on past the end of the score');
+is(eight.length, 9, 'the metronome ticked on past the end of the score');
+near(eight[8], LEAD_IN + 8 * 0.5, 'the last click is on the beat the music ends on');
 
 // ---------- switched off, nothing sounds ----------
 
@@ -232,12 +240,14 @@ for (const [key, tala] of Object.entries(TALAS)) {
 
   const cycles = 3;
   const clicks = play({ tala: key, bpm: 120, beats: tala.beats * cycles });
-  is(clicks.length, tala.beats * cycles, `${key}: wrong number of clicks`);
+  // +1: the click on the beat the music ends on, the next cycle's downbeat.
+  is(clicks.length, tala.beats * cycles + 1, `${key}: wrong number of clicks`);
   is(beatsPerCycle(), tala.beats, `${key}: the cycle is not ${tala.beats} beats`);
 
   const got = clicks.accents.map((a, i) => (a ? i : -1)).filter(i => i >= 0);
   const want = [];
   for (let c = 0; c < cycles; c++) for (const b of starts) want.push(c * tala.beats + b);
+  want.push(cycles * tala.beats);
   assert.deepEqual(got, want,
     `${key} (${tala.formula}): accents on beats ${got.join(',')}, expected ${want.join(',')}`);
   checks++;
@@ -410,6 +420,44 @@ checks += 2;
   assert.ok(started.length && started.every(v => v.ctx === live),
     'the metronome did not go back to the live context after a render');
   checks += 4;
+}
+
+// ---------- Play while the metronome is already counting ----------
+//
+// Reported from the field as the metronome and the playing not in sync. The
+// standalone count lays clicks a window ahead on ITS grid; Play starts the
+// score's grid, and the clicks already queued from the old one sounded off the
+// beat of the music. Every click that sounds after Play must be on the score.
+{
+  stopMetronome();
+  Object.assign(state, { bpm: 120, tala: 'chatusra', metroSound: 1, playing: false, bars: [], breaks: [] });
+  state.notes = Array.from({ length: 8 }, () => ({ type: 'note', svaraIndex: 0, oct: 0, head: 'o', sym: 'bindu', dur: 1 }));
+  ctx.currentTime = 0;
+  started = [];
+  startMetronome();                    // clicks at 0.08, 0.58, 1.08 ...
+  const metro = pump;
+  for (let t = 0; t <= 0.46; t += 0.025) { ctx.currentTime = t; metro(); }
+  assert.ok(started.some(v => Math.abs(v.at - 0.58) < 1e-6), 'setup: a standalone click is queued for 0.58');
+  checks++;
+  const playAt = ctx.currentTime;      // ~0.45: the score's beats are 0.53, 1.03 ...
+  startPlay();
+  let t = playAt;
+  for (; pump && t <= playAt + 4.5; t += 0.025) { ctx.currentTime = t; pump(); }
+  stopPlay();
+  // The song is over and the metronome is still on: it must carry on the
+  // score's count, not start one of its own wherever the song happened to end.
+  const endAt = t;
+  for (; t <= endAt + 2; t += 0.025) { ctx.currentTime = t; metro(); }
+  assert.ok(started.some(v => !v.cancelled && v.at > endAt), 'the metronome carried on after the song');
+  checks++;
+  const heard = started.filter(v => !v.cancelled && v.at >= playAt - 1e-9).map(v => v.at);
+  assert.ok(heard.length >= 8, 'the score was counted');
+  checks++;
+  for (const at of heard) {
+    const k = (at - (playAt + LEAD_IN)) / 0.5;
+    near(k, Math.round(k), `a click at ${at.toFixed(3)} s is off the score's beat after Play`, 1e-6);
+  }
+  stopMetronome();
 }
 
 console.log(`metronome: ${checks} checks passed`);

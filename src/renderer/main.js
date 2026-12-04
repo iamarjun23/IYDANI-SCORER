@@ -17,24 +17,21 @@ import { wireMenus, updateTalaLine, fitPage } from './menus.js';
 import { wireToolbar } from './toolbar.js';
 import { openLanguagePicker, refreshLanguage } from './language.js';
 import { l10n } from './i18n.js';
-import { wireCowork } from './cowork.js';
 import { installKeyboard } from './keyboard.js';
 import { installDismiss } from './popover.js';
 import { initUpdater } from './updater-ui.js';
 import { installInspector } from './inspector.js';
 import { wireLegend } from './legend.js';
-import { wireMonitor } from './midi-monitor.js';
 import { wireAbout } from './about.js';
 import { installBreakTool } from './breaks.js';
 import { installRepeatTool } from './repeats.js';
 import { installNoteDrag } from './note-drag.js';
 import { loadTalas, registerTala, allTalas } from './timesig.js';
 import { loadSettings } from './settings.js';
-import { setInstrument } from './audio.js';
+import { loadSamples } from './audio.js';
 import { wireTimeSigDialog } from './timesig-ui.js';
 import { shortcutLabel } from './platform.js';
 import { installMidiUI } from './midi-input.js';
-import { wireAuth, initAccount } from './auth-ui.js';
 
 
 // Toolbar tooltips are typed once in index.html as "New (Ctrl+N)" and read
@@ -54,7 +51,6 @@ function wireDock() {
 function wireHeaderButtons() {
   document.getElementById('themeBtn').addEventListener('click', toggleTheme);
   document.getElementById('langBtn').addEventListener('click', openLanguagePicker);
-  wireCowork();
 }
 
 function initNetworkIndicator() {
@@ -219,7 +215,7 @@ function init() {
   loadSettings();
   // The saved instrument starts loading now, so its notes are decoded by the
   // time the first key is pressed.
-  setInstrument(state.instrument);
+  loadSamples();
 
   // build static UI
   initTones();
@@ -253,9 +249,7 @@ function init() {
   installKeymapUI();
   installMidiUI();
   wireLegend();
-  wireMonitor();
   wireAbout();
-  wireAuth();
   installDismiss('[data-menu],#zoomBtn,#timeSigBtn,#langBtn');
 
   // seed first document and paint the empty staff
@@ -271,8 +265,6 @@ function init() {
   initNetworkIndicator();
   initFileLoader();
   initTitleEditor();
-  // Last, and not awaited: see the note on initAccount().
-  initAccount();
 }
 
 init();

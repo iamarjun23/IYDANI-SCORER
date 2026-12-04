@@ -1,16 +1,10 @@
-const { app, BrowserWindow, ipcMain, Menu, net, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { setupAutoUpdater } = require('./updater');
-const { registerSecureStore } = require('./secure-store');
-const deepLink = require('./deep-link');
-const awsConfig = require('./aws-config.json');
 
 const isDev = !app.isPackaged;
-
-// The window, kept so a deep link arriving from the OS has something to deliver
-// to. There is only ever one.
-let mainWindow = null;
 
 // Note samples are served over their own scheme instead of being read with
 // fetch() from file://, which Chromium refuses. Declaring it standard+secure
@@ -53,12 +47,6 @@ function registerSampleProtocol() {
   });
 }
 
-if (isDev) {
-  require('electron-reload')(__dirname, {
-    electron: path.join(__dirname, '..', 'node_modules', '.bin', 'electron')
-  });
-}
-
 
 // The whole app is laid out for a 1600x1000 window; a smaller window shows that
 // same layout scaled down, rather than a re-flowed one, so nothing moves, wraps
@@ -80,7 +68,7 @@ function createWindow() {
   // Windows picks for it is 1536x864 or 1280x720 — and a window opened past
   // the edge of the screen has its right-hand controls and its piano off it.
   const area = screen.getPrimaryDisplay().workAreaSize;
-  const win = mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     // The sheet is a 21 cm page — 794 CSS px at 96 dpi — and the chrome around
     // it is a 176 px tool rail plus the 460 px section rail. 1440 left the
     // staff being squeezed below true size the moment the roll widened the
@@ -106,6 +94,11 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       spellcheck: false,
       webSecurity: true,
+      // Playback and the metronome schedule on a 25 ms timer. Chromium slows
+      // timers in a window that is not in front, and a late pump plays the
+      // note AND its click late together — measured 41 ms on one beat with the
+      // window behind another. A music app has to keep time in the background.
+      backgroundThrottling: false,
     },
   });
 
@@ -146,7 +139,6 @@ function createWindow() {
     });
   }
 
-  win.on('closed', () => { if (mainWindow === win) mainWindow = null; });
 
   setupAutoUpdater(win);
 }
@@ -183,41 +175,7 @@ function applyPermissions() {
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => ALLOWED.has(permission));
 }
 
-// The backend hosts the renderer is allowed to reach, derived from
-// src/aws-config.json rather than typed here. Every entry is a specific host:
-// no wildcard, and nothing is added for a field that has not been filled in, so
-// an unconfigured app can reach exactly what it could before any of this
-// existed. Cognito's host is included whenever a region is set because it is
-// where sign-in goes, and it is a fixed AWS endpoint rather than anything of
-// ours.
-function backendOrigins() {
-  const origins = [];
-
-  if (awsConfig.region) {
-    origins.push(`https://cognito-idp.${awsConfig.region}.amazonaws.com`);
-  }
-
-  for (const url of [awsConfig.apiUrl]) {
-    if (!url) continue;
-    try {
-      origins.push(new URL(url).origin);
-    } catch {
-      console.warn('[csp] apiUrl in aws-config.json is not a URL:', url);
-    }
-  }
-
-  // Scores are PUT and GET straight to S3 through presigned URLs, so the bucket
-  // is a connect target in its own right — the API never carries the file body.
-  if (awsConfig.scoresBucketHost) {
-    origins.push(`https://${awsConfig.scoresBucketHost}`);
-  }
-
-  return origins;
-}
-
 function applyCsp() {
-  const backend = backendOrigins().join(' ');
-
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
@@ -229,7 +187,7 @@ function applyCsp() {
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             "font-src 'self' https://fonts.gstatic.com data:",
             "img-src 'self' data: file: blob:",
-            `connect-src 'self' dng: https://fonts.googleapis.com https://fonts.gstatic.com https://clients3.google.com${backend ? ' ' + backend : ''}`,
+            `connect-src 'self' dng: https://fonts.googleapis.com https://fonts.gstatic.com https://clients3.google.com`,
             "media-src 'self' blob: dng:",
             "object-src 'none'",
             "base-uri 'self'",
@@ -241,9 +199,8 @@ function applyCsp() {
   });
 }
 
-// Windows delivers an iydani:// link by launching the executable again. Without
-// this lock that second launch is a second copy of the app, and the running one
-// — the one holding the session the link is about — never hears anything.
+// One copy at a time: two would share one profile and overwrite each other's
+// autosave.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -251,18 +208,21 @@ if (!app.requestSingleInstanceLock()) {
     registerSampleProtocol();
     applyCsp();
     applyPermissions();
-    registerSecureStore(ipcMain);
-
-    // Public deployment endpoints, handed to the renderer through the preload
-    // bridge. It is the same file the CSP above is built from, so the app
-    // cannot be allowed to reach a host it has not been told about.
-    ipcMain.handle('config:aws', () => ({
-      region: awsConfig.region || '',
-      userPoolId: awsConfig.userPoolId || '',
-      userPoolClientId: awsConfig.userPoolClientId || '',
-      apiUrl: awsConfig.apiUrl || '',
-      scoresBucketHost: awsConfig.scoresBucketHost || '',
-    }));
+    // PDF export IS the print layout: the same page the Print command sends to a
+    // printer, written to a file. Chromium lays it out, so there is no second
+    // drawing of the sheet to keep in step with the first.
+    ipcMain.handle('pdf:export', async (e, name) => {
+      const win = BrowserWindow.fromWebContents(e.sender);
+      const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        defaultPath: String(name || 'score').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf',
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      });
+      if (canceled || !filePath) return null;
+      fs.writeFileSync(filePath, await e.sender.printToPDF({
+        pageSize: 'A4', printBackground: true, margins: { marginType: 'none' },
+      }));
+      return path.basename(filePath);
+    });
 
     // Electron already shows the Save dialog for an <a download>; this only
     // reports back the NAME chosen there, so the tab can show it. The basename
@@ -277,12 +237,6 @@ if (!app.requestSingleInstanceLock()) {
 
     Menu.setApplicationMenu(null);
     createWindow();
-
-    // A link the app was STARTED by has no event to fire — it is already in
-    // argv. Held until the renderer says it is listening, since a message sent
-    // now would arrive before anything is there to receive it.
-    const cold = deepLink.install(() => mainWindow);
-    ipcMain.handle('deeplink:initial', () => cold);
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

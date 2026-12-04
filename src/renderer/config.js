@@ -41,7 +41,7 @@ export function beatSeconds(bpm = null) {
 export const MIN_BPM = 20;
 export const MAX_BPM = 240;
 
-// A score from OUTSIDE the app — an opened file, the autosave, a lesson — is
+// A score from OUTSIDE the app — an opened file, the autosave — is
 // made safe to walk before anything walks it. Layout steps through a note's
 // length and playback copies a repeated section `count` times, so a single
 // absurd number in a hand-edited or damaged file (`"dur": 1e9`, `"count": 1e9`)
@@ -198,72 +198,28 @@ export function semiOf(svaraIndex, head) {
   return isFilled(svaraIndex, head) && tone.variant != null ? tone.variant : tone.natural;
 }
 
-// ---------- Instruments: the recorded note samples ----------
+// ---------- The instrument: recorded note samples ----------
 //
-// Which recordings the notes are played on is a PREFERENCE (`instrument` in
-// settings.js), picked from the toolbar. Each entry below is everything that
-// differs from one set to the next, so adding a set is a folder of
-// n<midi>.wav files plus one row here:
+// Splendid Grand Piano, a Steinway Akai released into the public domain
+// (github.com/sfzinstruments/SplendidGrandPiano). The mezzo-forte layer, a
+// recording every one or two semitones C3-C#6, so nothing is shifted more than
+// one. ONE channel of the stereo original: its spaced microphones run up to
+// -0.85 out of phase and a mono mix came out hollow. 48 kHz mono 16-bit, named
+// by the MIDI note, served over the app's `dng:` scheme (src/main.js).
 //
-//   dir     the folder under renderer/samples/, served over the app's own
-//           `dng:` scheme (see src/main.js) because Chromium will not fetch
-//           file:// URLs from a file:// page
 //   cents   how far each recording is off A=440, MEASURED by
-//           tests/audio.test.mjs's autocorrelation — its keys are the notes
-//           the set has. Corrected on playbackRate per recording, so a stray
-//           one (the Steinway's D4 is +20) is fixed without moving the rest.
-//           A replaced file that no longer matches its row fails that test.
+//           tests/audio.test.mjs's autocorrelation; its keys are the notes the
+//           set has. Corrected on playbackRate per recording.
 //   attack  how long a note fades in, s (never more than half a short note)
-//   toneHz  a lowpass on the notes' master bus, 0 = off (the metronome does
-//           not go through it)
-//   fadeAt  when a sounding voice is taken down to silence, s — see
-//           HELD_FADE_T
-//
-// Every file is 48 kHz mono 16-bit, peak -3 dBFS, named by the MIDI note it
-// sounds. The two pianos are trimmed to 8 s with a 0.5 s fade, and are ONE
-// channel of the stereo original, not a mix: both were recorded on spaced
-// microphones whose channels run up to -0.85 out of phase, and the mix
-// cancelled part of every note, which made them hollow.
-export const INSTRUMENTS = [
-  {
-    // The app's own recordings: 24 plucked strikes, C3-B3 and C5-B5. The middle
-    // octave was never recorded and is shifted from up to 6 semitones away.
-    // Each strike starts hard and bright and dies inside a second, reported
-    // from the field as "thap thap" and a metallic "tan" on every note; the
-    // 80 ms fade-in and 1500 Hz lowpass soften it (picked by ear from A/B
-    // renders), and fadeAt 0.5 takes away the residue each one sits on.
-    id: 'original', name: 'Original', dir: 'original',
-    cents: { 48: 1.3, 49: 6.4, 50: 5.4, 51: 6.6, 52: 4.2, 53: 2.5, 54: 8.8, 55: 3.8, 56: 6.7, 57: 8.8, 58: 9.7, 59: 7.6,
-      72: 5.5, 73: 8.0, 74: 4.0, 75: 1.9, 76: 6.5, 77: 8.8, 78: 4.0, 79: 4.8, 80: 4.1, 81: 9.6, 82: 6.5, 83: 4.6 },
-    attack: 0.08, toneHz: 1500, fadeAt: 0.5,
-  },
-  {
-    // Salamander Grand Piano, a Yamaha C5 (Alexander Holm, CC-BY 3.0 — the
-    // credit is samples/salamander/CREDITS.txt), one note every minor third
-    // C3-C6 from the subset Tone.js hosts. A piano's hammer IS its attack, so
-    // the pianos take only a 10 ms fade-in and no filter, and they decay by
-    // themselves, so the fade only meets a key held past 6 s.
-    id: 'salamander', name: 'Grand piano (Yamaha)', dir: 'salamander',
-    cents: { 48: -2.8, 51: 3.6, 54: 1.2, 57: 5.6, 60: 4.6, 63: 8.4, 66: 3.0, 69: 7.2, 72: 9.9, 75: 13.0, 78: 4.8, 81: 8.0, 84: 8.0 },
-    attack: 0.01, toneHz: 0, fadeAt: 6,
-  },
-  {
-    // Splendid Grand Piano, a Steinway Akai released into the public domain
-    // (github.com/sfzinstruments/SplendidGrandPiano). The mezzo-forte layer,
-    // a recording every one or two semitones C3-C#6, so nothing is shifted
-    // more than one. Clearer and crisper than the Yamaha.
-    id: 'steinway', name: 'Grand piano (Steinway)', dir: 'steinway',
-    cents: { 48: 10.4, 50: 13.8, 52: 9.6, 53: 10.6, 55: 8.5, 56: 12.2, 57: 12.2, 58: 12.6, 59: 13.6, 60: 9.5, 62: 10.0,
-      64: 9.1, 65: 11.7, 67: 8.5, 69: 11.8, 71: 9.6, 72: 6.2, 74: 20.3, 76: 6.1, 77: 10.5, 79: 7.0, 80: 7.1, 81: 7.2,
-      82: 8.8, 83: 6.2, 85: 7.3 },
-    attack: 0.01, toneHz: 0, fadeAt: 6,
-  },
-];
-
-// What a new install opens on, and what an unknown saved id falls back to.
-// The Steinway, at the user's choice; the original set is one click away.
-export const DEFAULT_INSTRUMENT = 'steinway';
-export const instrumentById = id => INSTRUMENTS.find(i => i.id === id) || INSTRUMENTS.find(i => i.id === DEFAULT_INSTRUMENT);
+//   toneHz  a lowpass on the notes' master bus, 0 = off
+//   fadeAt  when a sounding voice is taken down to silence, s — see HELD_FADE_T
+export const INSTRUMENT = {
+  id: 'steinway', name: 'Grand piano (Steinway)', dir: 'steinway',
+  cents: { 48: 10.4, 50: 13.8, 52: 9.6, 53: 10.6, 55: 8.5, 56: 12.2, 57: 12.2, 58: 12.6, 59: 13.6, 60: 9.5, 62: 10.0,
+    64: 9.1, 65: 11.7, 67: 8.5, 69: 11.8, 71: 9.6, 72: 6.2, 74: 20.3, 76: 6.1, 77: 10.5, 79: 7.0, 80: 7.1, 81: 7.2,
+    82: 8.8, 83: 6.2, 85: 7.3 },
+  attack: 0.01, toneHz: 0, fadeAt: 6,
+};
 export const sampleUrl = (inst, midi) => `dng://samples/${inst.dir}/n${midi}.wav`;
 
 // Every file is peak-normalised to -3 dBFS on conversion, so this is just the
@@ -281,66 +237,10 @@ export const SAMPLE_GAIN = 0.55;
 // playbackRate only; which recording plays is still chosen from the note's
 // true pitch, so nearestSample() is unaffected.
 
-// ---- sustain ----
-//
-// The recordings are single PLUCKED strikes and they die fast. Measured against
-// each file's own peak, the set is 5-19 dB down half a second in and 19-31 dB
-// down after one second. At 120 bpm half a second is ONE BEAT, so a bindu, a
-// bindu chukki, a guru and a five-beat joined note all made the same sound: one
-// pluck, gone inside a beat. Written duration decided when the NEXT note
-// started and nothing else, which is why a chukki could not be heard as a
-// chukki and a joined note sounded like only its first beat.
-//
-// A sampler answers this with a sustain loop, and this set takes one well: the
-// tail is strongly periodic (0.985-1.000 correlation at one period's lag across
-// all 24 files), so a region of whole periods can be repeated with no phase
-// break. SAMPLE_LOOP_AT is where it is taken from — late enough to be past the
-// attack transient, early enough that the note is still carrying real level
-// (-4 to -7 dB in the low octave, -10 to -20 dB in the high one, which is the
-// instrument's own balance and is left alone).
-export const SAMPLE_LOOP_AT = 0.40;
-
-// Whether playback takes that loop at all. OFF: a played note is the recording
-// played once, exactly as a held key is, so it fades the way the instrument
-// does and a long note is not held up past the ~1 s the recording carries.
-//
-// The loop was reported as a ring three separate ways — on a held key, at the
-// end of a long hold, and at the end of every beat in playback — and each
-// correction to its level or its tone moved the complaint without answering
-// it, because what is heard is not how loud the loop is but that it does not
-// CHANGE. A held key was cured by taking the loop away, and the same report
-// then came back for playback alone, which was the one voice still looping.
-// Decided once, at decode time: with this off no loop is ever built, so every
-// `loops.get()` downstream finds none.
-//
-// This is the knob if long notes are wanted held again — at the cost of the
-// ring, which is the same thing.
-//
-// Back ON (2026-11-18) at the user's word: a Maguru at 96 bpm sounded about
-// one beat and then four beats of silence, which they judged worse than the
-// ring. Held live keys stay unlooped either way (`startSustain()`).
-export const SAMPLE_SUSTAIN_LOOP = true;
-
-// The shortest loop that may be taken, in seconds, rounded UP to whole periods.
-// Much shorter and the repetition rate lands in the audible range and the note
-// takes on a metallic ring of its own; much longer and more of the natural
-// decay is inside the loop, which is what the flattening then has to undo.
-export const SAMPLE_LOOP_MIN = 0.06;
-
-// How far PAST that minimum the loop length is searched for the best wrap, so
-// a loop is 60-180 ms. A period either side of a fixed 120 ms was enough for the
-// plucked set, whose partials are harmonic; a piano string's are stretched, so
-// the length that lines every partial up again is rarely within a period of any
-// one target. Searched that way the Yamaha A4 wrapped at 0.69, its D#5 at 0.54
-// and its C6 at 0.51; across 60-180 ms every shipped sample wraps at 0.73 or
-// better. 60 ms repeats at under 17 Hz, still below the ring the minimum guards
-// against. Costs decode time only.
-export const SAMPLE_LOOP_SEARCH = 0.12;
-
-// A live key that never gets its release — a missed MIDI note-off — used to go
-// quiet on its own because the recording ran out. A looped voice would drone
-// instead, so every sustained voice carries a hard stop this far out. It is
-// long enough that no real hold reaches it.
+// A live key that never gets its release — a missed MIDI note-off — goes quiet
+// on its own because the recording runs out; this hard stop is the one guard
+// that does not depend on the recording's length. Long enough that no real
+// hold reaches it.
 export const SAMPLE_SUSTAIN_MAX = 30;
 
 // From an instrument's `fadeAt` a voice is taken on down to silence, with this
@@ -349,93 +249,6 @@ export const SAMPLE_SUSTAIN_MAX = 30;
 // heard as a small buzz after every note. The pianos decay by themselves over
 // their 8 s, so for them the fade only meets a key held past 6 s.
 export const HELD_FADE_T = 0.6;
-
-// ---- what a HELD note does after the loop takes over ----
-//
-// The loop solved a note dying inside a beat and introduced a different fault:
-// it holds. Past SAMPLE_LOOP_AT the voice sat at a FIXED level with a FROZEN
-// spectrum for as long as the key was down, which no struck string does, and
-// the freezing is audible in its own right. Measured on the shipped set: within
-// one pass of the loop the fundamental is steady to 0.1-3 dB, but every audible
-// upper partial — those within 30 dB of the loudest — swings 5 to 24 dB, and
-// that pattern then repeats EXACTLY at the loop rate, ~8.5 times a second. The
-// loudness never moves, so the artefact is not heard as a tremolo or a tick;
-// it is heard as roughness, in the flutter band the ear is most sensitive to.
-//
-// It is not a loop that was cut badly, and re-cutting it does not help. Nine
-// configurations were measured — loop point 0.40/0.80/1.20/1.60s, length
-// 25-400ms, crossfade from one period up to half the loop — and the worst-case
-// swing stayed between 26 and 32 dB in every one of them. The swing is not
-// decay across the region, which better flattening would cancel; it is the
-// beating between the instrument's own partials, and that is there at every
-// timescale a loop could be taken at.
-//
-// So the frozen hold is what gets fixed instead. A held voice DECAYS towards
-// SUSTAIN_FLOOR and DARKENS towards its tone target, both slowly, which is what
-// the recorded instrument does and which keeps the loop's contents moving
-// underneath the ear rather than repeating into a stationary tone. Nothing here
-// branches on a note's length: with these time constants a danta loses ~6% of
-// its level and almost none of its top, so short notes are untouched and only a
-// note held long enough to reach the loop is shaped by it.
-//
-// The numbers are set BY EAR against rendered A/B holds, not by a metric — the
-// modulation-depth figure for the frozen loop is only 3.7% averaged across
-// auditory bands, which underrates what the flutter actually sounds like.
-
-// Where the slow decay heads, as a fraction of the note's struck level, and how
-// fast it gets there. ~9 dB down over three seconds.
-//
-// The floor is ZERO, and that is the whole point of it. It was 0.28, which made
-// a held note settle at just over a quarter of its struck level and STAY there
-// for as long as the key was down — so a long hold ended in an endless, dark,
-// quiet loop, reported from the field as a buzz at the end of a long note. That
-// is the same frozen loop as before, only quieter: darkening and dropping the
-// level does not remove a stationary tone, it just strips the richness that was
-// covering it, which is why the first correction moved the complaint rather
-// than answering it.
-//
-// A struck string does not settle anywhere. This set is 19-31 dB down one
-// second in and gone inside three, so a held note that fades all the way out is
-// what the instrument actually does — and it disposes of the endless tail by
-// construction rather than by chasing whatever the tail happened to sound like.
-// The time constant keeps the three-second shape the sound was judged on
-// (-9.0 dB) while carrying on down: -24 dB at 8 s, -45 dB at 15 s.
-//
-// Short symbols are still untouched, which is what a floor was wrongly being
-// used to guarantee: a danta at 120bpm is 0.125 s and loses 4%.
-export const SUSTAIN_FLOOR = 0;
-export const SUSTAIN_DECAY_T = 2.9;
-
-// SUSTAIN_DECAY_T is the SLOWEST a played note decays, not the rate of every
-// one. It was set against three-second holds, and under a one-beat note it is
-// no decay at all: measured at 72 bpm, a madhya note's pluck fell 6 dB in its
-// first 0.35 s and then sat within 1.5 dB until the beat ended, 11-17 dB above
-// where the recording itself would have been — a flat tone on the back half of
-// every beat, reported from the field as a ring at the end of each one. So the
-// decay through the loop takes its time constant from the NOTE: the length of
-// its sustained part (audio.js, sustainDecayT), which lands every note ~9 dB
-// down at its written end whatever it is worth. A bindu dies across its beat
-// like the pluck it is; a guru is still sounding through its second.
-// Floored here, at about the recording's own rate just past the loop point, so
-// a note only slightly longer than the pluck is not dropped off a cliff.
-// This is the knob if a short note dies too soon or still rings.
-export const SUSTAIN_DECAY_MIN_T = 0.35;
-
-// The progressive darkening, as a lowpass that falls from FROM to TO with time
-// constant SUSTAIN_TONE_T. The flutter lives in the upper partials, so rolling
-// them off is what removes it, and a real string loses them anyway.
-//
-// Both ends are held clear of the note's OWN pitch. A flat 900 Hz target reads
-// correctly under the low and middle octaves, where it was judged, and would
-// sit BELOW the fundamental of a taara Ni at 988 Hz — cutting the note away
-// rather than darkening it. Taking the greater of the fixed target and a
-// multiple of the note's own frequency keeps the approved sound where it was
-// approved and degrades gracefully above it.
-export const SUSTAIN_TONE_T = 1.2;
-export const SUSTAIN_TONE_FROM_HZ = 8000;
-export const SUSTAIN_TONE_TO_HZ = 900;
-export const SUSTAIN_TONE_FROM_RATIO = 6;
-export const SUSTAIN_TONE_TO_RATIO = 2.2;
 
 // ---------- How long a struck note is heard ----------
 //
@@ -461,6 +274,13 @@ export const SUSTAIN_TONE_TO_RATIO = 2.2;
 export const RING_MIN_SECONDS = 0.5;
 export const RELEASE_SHARE = 1;
 export const RELEASE_MAX_SECONDS = 0.4;
+// ...but only when there IS a next note to crossfade into. A note followed by
+// a written rest (or the end of the score) has no partner, so that 0.4 s tail
+// was the looped sustain ringing on, bare, into the silence — measured 400 ms
+// past the written end of every note before a rest, reported from the field as
+// a ring at the end of the beat. A rest is silence, so before one the note is
+// damped like a lifted key, over the same 80 ms as a re-struck string (DAMP_T).
+export const REST_RELEASE_SECONDS = 0.08;
 
 // The output buffer the AudioContext asks for. The default ('interactive')
 // takes Windows' shared-mode path: measured here, 42 ms from a key going down
@@ -787,31 +607,15 @@ export const TITLES = {
 
 // ---------- Symbol file paths ----------
 
-// SVG symbol files. Each sound has 5 variants:
-//   white / black    — regular notehead (goli hollow / filled)
-//   ledgeWhite / ledgeBlack — notehead with a ledger line through it, used
-//                             when the pitch sits on an imaginary staff line
-//                             above TOPY or below BOTY
-//   rest             — rest symbol
+// SVG icons for the sidebar palettes only: the staff draws notes and rests in
+// code (noteGlyph / restMark).
 export const SYM_FILE = {
-  bindu:  { white: './symbols/bindu_white.svg',  black: './symbols/bindu_black.svg',  rest: './symbols/bindu_rest.svg',
-            ledgeWhite: './symbols/bindu_ledge_white.svg',  ledgeBlack: './symbols/bindu_ledge_black.svg' },
-  vasu:   { white: './symbols/vasu_white.svg',   black: './symbols/vasu_black.svg',   rest: './symbols/vasu_rest.svg',
-            ledgeWhite: './symbols/vasu_ledge_white.svg',   ledgeBlack: './symbols/vasu_ledge_black.svg' },
-  praya:  { white: './symbols/praya_white.svg',  black: './symbols/praya_black.svg',  rest: './symbols/praya_rest.svg',
-            ledgeWhite: './symbols/praya_ledge_white.svg',  ledgeBlack: './symbols/praya_ledge_black.svg' },
-  danta:  { white: './symbols/danta_white.svg',  black: './symbols/danta_black.svg',  rest: './symbols/danta_rest.svg',
-            ledgeWhite: './symbols/danta_ledge_white.svg',  ledgeBlack: './symbols/danta_ledge_black.svg' },
-  guru:   { white: './symbols/guru_white.svg',   black: './symbols/guru_black.svg',   rest: './symbols/guru_rest.svg',
-            ledgeWhite: './symbols/guru_ledge_white.svg',   ledgeBlack: './symbols/guru_ledge_black.svg' },
-  Maguru: { white: './symbols/Maguru_white.svg', black: './symbols/Maguru_black.svg', rest: './symbols/Maguru_rest.svg',
-            ledgeWhite: './symbols/Maguru_ledge_white.svg', ledgeBlack: './symbols/Maguru_ledge_black.svg' },
-};
-
-// Transport-control glyphs from DNG assets.
-export const TRANSPORT_FILE = {
-  daro: './symbols/Daro.svg',   // go to beginning
-  enjo: './symbols/Enjo.svg',   // stop
+  bindu: { white: './symbols/bindu_white.svg', rest: './symbols/bindu_rest.svg' },
+  vasu: { white: './symbols/vasu_white.svg', rest: './symbols/vasu_rest.svg' },
+  praya: { white: './symbols/praya_white.svg', rest: './symbols/praya_rest.svg' },
+  danta: { white: './symbols/danta_white.svg', rest: './symbols/danta_rest.svg' },
+  guru: { white: './symbols/guru_white.svg', rest: './symbols/guru_rest.svg' },
+  Maguru: { white: './symbols/Maguru_white.svg', rest: './symbols/Maguru_rest.svg' },
 };
 
 export const REST_MAP = {
@@ -822,10 +626,6 @@ export const REST_MAP = {
   rest_5: 'guru',
   rest_6: 'Maguru',
 };
-
-// symbols/repeat_*.svg is REFERENCE ARTWORK now — nothing loads it. The mark
-// is drawn by repeatMark() in notation.js off the repeat block further down
-// this file, which is where its geometry was measured off those three files.
 
 // ---------- Layout constants for the sheet SVG ----------
 //
@@ -959,13 +759,10 @@ export const toMM = u => u / UNITS_PER_MM;
 // staff inside it lands 1.5 cm from each paper edge; `@page { margin: 0 }` then
 // prints it at true size.
 //
-// exportPDF() cannot use the DOM — it rebuilds that same layout out of jsPDF
-// primitives — so every measurement the two share lives HERE rather than being
-// typed once into the stylesheet and once into pdf.js. That is the whole reason
-// this block exists: the export and the page it is exporting have to agree, and
-// two copies of a number do not stay equal. The stylesheet is written in CSS
-// pixels, so the conversion (96 dpi, 1px = 25.4/96 mm) is done once, here, and
-// the comment beside each value names the rule it comes from.
+// pageLayout() needs these in millimetres to say where each row falls on which
+// page, and the stylesheet is written in CSS pixels, so the conversion (96 dpi,
+// 1px = 25.4/96 mm) is done once, here, and the comment beside each value names
+// the rule it comes from.
 export const PX_MM = 25.4 / 96;
 export const px = n => n * PX_MM;
 
@@ -978,30 +775,17 @@ export const SHEET_W_MM = PAGE_W_MM - 2 * SHEET_PAD_X;   // 186.10 — one row w
 
 // .sheet-head — emblem, a rule, the tone legend, all on one axis.
 export const EMBLEM_MM = px(44);                // .emblem width/height
-export const HEAD_RULE_W = px(1.4);             // .headrule border-top
 export const HEAD_GAP_BOT = px(10);             // .sheet-head margin-bottom
 
 // table.tones — the twelve-tone legend at the head's right.
-export const TONE_CELL_W = px(28);              // td width
 export const TONE_ROW_H = px(22);               // td height (letters)
 export const TONE_MK_H = px(23);                // .mk height (noteheads)
-export const TONE_BORDER = px(1.4);             // td border
-export const TONE_PT = 15 * 0.75;               // td font-size 15px
-export const TONE_BG = '#fdf5c4';
-export const TONE_LINE = '#3a3a36';
-export const MK_O_R = px(11.5 / 2);             // .mk-o — 10px box + 1.5px border
-export const MK_O_W = px(1.5);
-export const MK_F_R = px(10 / 2);               // .mk-f
-export const MK_T_W = px(12);                   // .mk-t viewBox is 1:1 with px
-export const MK_T_H = px(11);
 
 // .sheet-meta — Title / K.S. over Tempo / T.S.
 export const META_TOP = px(34);                 // margin-top
 export const META_GAP = px(18);                 // row-gap
 export const META_BOT = px(26);                 // margin-bottom
 export const META_LINE = px(18);                // one .metaline, as laid out
-export const META_PT = 15 * 0.75;               // .metaline font-size
-export const META_VAL_GAP = px(8);              // .metaline .val margin-left
 
 // .score-rows
 export const SCORE_PAD_Y = px(4);               // padding
@@ -1009,15 +793,7 @@ export const ROW_GAP_MM = px(18);               // gap between rows
 
 // .sheet .pagenum — the yellow pill at the foot, and © Lyptron beside it.
 export const PILL_BOTTOM = px(14);
-export const PILL_W_MM = px(34 + 24 + 2.8);     // min-width + padding + border
 export const PILL_H_MM = px(15 + 6 + 2.8);      // line + padding + border
-export const PILL_R_MM = px(11);
-export const PILL_PT = 13 * 0.75;
-export const BRAND_RIGHT = px(14);
-export const BRAND_BOTTOM = px(8);
-export const BRAND_PT = 11 * 0.75;
-export const BRAND_COLOR = '#7a4b9c';
-export const SHEET_INK = '#111';
 
 // Where rows start and stop on a page. Page one starts under the head; a later
 // page carries no head — the sheet does not repeat one — so its rows start at
@@ -1037,37 +813,17 @@ export const PAGE_NEXT_Y = SHEET_PAD_TOP + SCORE_PAD_Y;
 export const PAGE_BOT_LIMIT = PAGE_H_MM - Math.max(SHEET_PAD_BOT, PILL_BOTTOM + PILL_H_MM + 2);
 export const PAGE_GAP_MM = px(24);
 
-// jsPDF takes colour channels, the stylesheet writes hex — and writes SHORTHAND
-// where it can, so the three-digit form has to be EXPANDED, not sliced. Slicing
-// '#111' as if it were six digits yields a NaN blue channel, and jsPDF answers
-// that with "Invalid argument passed to jsPDF.f2" from somewhere several calls
-// away. It lives here, beside the colours it converts, so there is one place to
-// get it right.
-export const rgb = (h) => {
-  const s = String(h).replace('#', '');
-  const full = s.length === 3 ? s.replace(/./g, c => c + c) : s;
-  return [
-    parseInt(full.slice(0, 2), 16),
-    parseInt(full.slice(2, 4), 16),
-    parseInt(full.slice(4, 6), 16),
-  ];
-};
-
 // ---------- The row gutter ----------
 //
 // The row number and the sthayi key, in the page's left margin. In STAFF UNITS
 // and measured from the row SVG's own left edge (negative = further left), so
-// the screen's CSS and the PDF's jsPDF calls place them from one set of numbers
-// — they used to carry separate copies and had drifted apart by 2 mm.
+// the CSS and rowGutter() place them from one set of numbers.
 //
 // Sizes are measured off the drawing against the 0.8 cm staff height.
 export const GUTTER_NUM_X = -36.75;   // number's centre · 0.70cm left of the SVG
 export const GUTTER_MARK_X = -9.45;   // key's centre    · 0.18cm left of the SVG
 export const GUTTER_NUM_BOX = 26.25;  // 0.5cm — the box the number is centred in
-export const GUTTER_NUM_SIZE = 18.9;  // 0.36cm — .srow .num b font-size
-export const GUTTER_SQ = 13.5;        // madhya square
 export const GUTTER_TRI_W = 14.5;     // taara/mandra triangle
-export const GUTTER_TRI_H = 12.5;
 
 // How far past the outer staff lines the two triangles sit, to their CENTRE,
 // and how far the madhya square is nudged along the staff from the magic line
@@ -1365,6 +1121,11 @@ export const STAFF = {
 
 // ---------- Menus ----------
 
+// The input-delay choices in the Edit menu, in ms: none, a wired keyboard's
+// USB lag, a Bluetooth link. One list for the menu, the check marks and the
+// settings validator.
+export const INPUT_DELAYS = [0, 20, 50];
+
 export const MENUS = {
   File: [
     ['New', 'newDoc', 'Ctrl+N'],
@@ -1400,6 +1161,12 @@ export const MENUS = {
     ['Quantize: praya (¼ beat)', 'q:2', ''],
     ['Quantize: vasu (½ beat)', 'q:4', ''],
     ['Quantize: bindu (1 beat)', 'q:8', ''],
+    ['—'],
+    // Recording: a count before it opens, and the keyboard's own delay.
+    ['Count-in: one cycle', 'countIn', ''],
+    ['Input delay: none', 'lat:0', ''],
+    ['Input delay: 20 ms', 'lat:20', ''],
+    ['Input delay: 50 ms (Bluetooth)', 'lat:50', ''],
   ],
   View: [
     ['Zoom In', 'zin', '+'],
@@ -1410,12 +1177,8 @@ export const MENUS = {
     ['Toggle Page View', 'page', ''],
     ['Toggle Row Marks', 'gutter', ''],
   ],
-  // Sound plugins: one row per INSTRUMENTS entry, ticked by menus.js. Picking
-  // one is the same as picking it in the toolbar's instrument dropdown.
-  Plugins: INSTRUMENTS.map(i => [i.name, `inst:${i.id}`, '']),
   Help: [
     ['Notation Guide — what every symbol means', 'legend', ''],
-    ['MIDI Monitor — everything the keyboard sends', 'midiMonitor', ''],
     ['Check for updates…', 'checkUpdates', ''],
     [`About ${APP_TITLE}`, 'about', ''],
     ['—'],

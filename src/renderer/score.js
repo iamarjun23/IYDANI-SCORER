@@ -12,7 +12,6 @@ import { pushHist, updateUndoButtons } from './history.js';
 import { pluck, freqOf } from './audio.js';
 import { render, renderSoon, padRests, glyphFor } from './notation.js';
 import { newBarId, repeatPairs } from './repeat-model.js';
-import { lessonKey } from './lesson.js';
 import { boxUnits } from './timesig.js';
 
 // Metronome entry state. It stays dormant until the first note is entered
@@ -136,10 +135,10 @@ function appendRest(sym) {
 export function addNote(svi, {
   playSound = true, sym = state.sym, head = state.head, oct = state.oct, vel = null,
 } = {}) {
-  // A lesson is open: the key is sounded and judged, never written.
-  if (state.lesson) {
+  // Counting in: the key is heard, nothing is written — recording opens on the
+  // downbeat after the count (startTakeAt()), as Logic's count-in does.
+  if (state.countingIn) {
     if (playSound) pluck(freqOf(semiOf(svi, head), oct));
-    lessonKey(svi, head, oct);
     return null;
   }
   pushHist();
@@ -172,10 +171,13 @@ export function addNote(svi, {
   // struck exactly R and D and nothing else, sounding R2/D2 on entry for a
   // note drawn as R1/D1 and played back as R1/D1.
   if (playSound) pluck(freqOf(semiOf(svi, head), oct));
-  state.hlIndex = state.notes.length - 1;
+  const index = state.notes.length - 1;
+  state.hlIndex = index;
   renderSoon();
-  setTimeout(() => { state.hlIndex = null; renderSoon(); }, 230);
-  return state.notes.length - 1;
+  // Only un-flash THIS note: in a fast run an earlier note's timer otherwise
+  // clears the newest one's flash early and costs an extra render per key.
+  setTimeout(() => { if (state.hlIndex === index) { state.hlIndex = null; renderSoon(); } }, 230);
+  return index;
 }
 
 // A held key's EXACT length, in dantas. The head is the largest glyph that
@@ -500,7 +502,7 @@ export function removeNote(index) {
 // 'fixed' is for entering an even run — pick bindu and every key you play
 // writes a bindu, whether you stab it or lean on it. That is a different job
 // from playing a piece in: there the timing is the music and 'time' is right,
-// but when you are typing out a scale or a lesson the hold length is noise and
+// but when you are typing out a scale the hold length is noise and
 // having it change the glyph is the thing getting in the way.
 //
 // `pressedAt` (and the release handler's `releasedAt`) is the MIDI event's own
@@ -522,7 +524,7 @@ export function startHoldPromotion(index, initialSym = state.sym, pressedAt) {
   // begin/endMetronomeEntry() and counts keys through metroEntry.held, which
   // has never had anything to do with heldPromotions, and endMetronomeEntry()
   // starts the shared clock itself.
-  if (!state.lesson) touchEntry(unitsBefore(index));
+  touchEntry(unitsBefore(index));
   const base = SOUND[initialSym] ? initialSym : 'bindu';
   const floorUnits = state.holdWrites === 'palette'
     ? Math.round(SOUND[base].dur * TIME_UNITS_PER_BEAT)
@@ -543,7 +545,7 @@ export function startHoldPromotion(index, initialSym = state.sym, pressedAt) {
   // metroEntry.idleAt is for silence. `units` is what has already been counted
   // against it, tempo by tempo; the two together are the whole record, and
   // there is deliberately no "started at" — see the release handler.
-  heldPromotions.set(index, { units: 0, floorUnits, at: eventTime(pressedAt) ?? nowMs() });
+  heldPromotions.set(index, { units: 0, floorUnits, at: keyAt(pressedAt) });
   // In time mode the note is written as the palette's symbol by addNote() and
   // only corrected on the first tick, so a bindu would flash on the staff for
   // an eighth of a beat before shrinking. Put it on the floor immediately.
@@ -575,14 +577,14 @@ export function startHoldPromotion(index, initialSym = state.sym, pressedAt) {
       // tick timer and the queued key-up race through the same busy frame, and
       // when the tick wins it has counted time the key was no longer down for.
       // That is taken back; the floor below still bounds the result.
-      const end = eventTime(releasedAt);
-      const since = end != null ? end - promotion.at : Math.max(0, nowMs() - promotion.at);
+      const end = keyAt(releasedAt);
+      const since = end - promotion.at;
       // On the grid the RELEASE is placed too, so the length is where the key
       // came up minus where the note starts — both edges on the clock.
       const take = state.notes[index]?.take;
-      if (grid && take) take.off = gridPos(end ?? nowMs());
+      if (grid && take) take.off = gridPos(end);
       const elapsed = grid
-        ? snap(gridPos(end ?? nowMs())) - unitsBefore(index)
+        ? snap(gridPos(end)) - unitsBefore(index)
         : snap(heldUnits(promotion, since));
       const held = Math.min(
         HOLD_CAP_BEATS * TIME_UNITS_PER_BEAT,
@@ -607,6 +609,16 @@ function eventTime(at) {
   const now = nowMs();
   return Number.isFinite(at) && at <= now && now - at < EVENT_STALE_MS ? at : null;
 }
+
+// When the key ACTUALLY moved: the event's time less the player's input delay
+// (state.inputLatency, ms — Logic's Recording Delay). A key reaches the app a
+// fixed few ms after it is pressed (USB polling, a Bluetooth link, the
+// keyboard's own scan), so every recorded edge landed that much late against
+// the click. Both edges of a note move by the same amount, so a length is
+// unchanged and only where it sits on the grid is corrected.
+// ponytail: one fixed number; a link whose delay varies note to note needs more.
+const inputDelay = () => Math.max(0, Math.min(250, Number(state.inputLatency) || 0));
+const keyAt = at => (eventTime(at) ?? nowMs()) - inputDelay();
 
 // What a held note is worth RIGHT NOW, in timing units, plus `extraMs` of
 // holding the clock has not been asked about yet. Measured in dantas whether
@@ -687,7 +699,6 @@ export function tickScoreClock(dtMs) {
 }
 
 export function addRest(sym) {
-  if (state.lesson) return;
   pushHist();
   state.preset = null;
   appendRest(sym);
@@ -797,18 +808,18 @@ export function closeMetronomeSilence(pressedAt) {
   // note follows straight on — at the user's word ("it should play next to each
   // other"). An invisible one-beat-a-second ruler wrote every pause as rests.
   pendingRaw = null;
-  if (state.lesson || !state.metroOn || state.fill !== 'metro') {
+  if (state.countingIn || !state.metroOn || state.fill !== 'metro') {
     // No take grid here, but the hand-off still holds: a key still down ends
     // where the next one starts. Left growing, it kept lengthening underneath
     // every note written after it and pushed them all along the sheet.
     heldPromotions.forEach((p, i) => {
-      setHeldUnits(i, Math.max(p.floorUnits, Math.floor(heldUnits(p, Math.max(0, nowMs() - p.at)) + 1e-9)));
+      setHeldUnits(i, Math.max(p.floorUnits, Math.floor(heldUnits(p, Math.max(0, keyAt(pressedAt) - p.at)) + 1e-9)));
       heldPromotions.delete(i);
     });
     grid = null;
     return;
   }
-  const t = eventTime(pressedAt) ?? nowMs();
+  const t = keyAt(pressedAt);
   const end = totalUnits();
   // A pause this long is the player stopping, not a rest: start a new take
   // rather than writing a page of silence.
@@ -867,7 +878,9 @@ export function closeMetronomeSilence(pressedAt) {
       Math.max(MIN_HOLD_UNITS, onset - unitsBefore(state.notes.length - 1)));
   } else return;
   state.preset = null;
-  render();
+  // Soon, not now: this runs on the key path, and addNote() right after it
+  // renders again — a fast run paid for two full renders per key.
+  renderSoon();
 }
 
 // How far into the current beat the written music ends, in timing units.
@@ -901,7 +914,7 @@ export function onMetronomeTick(heardAt) {
     }
     grid.free = false;
   }
-  if (state.fill !== 'metro' || state.lesson) return;
+  if (state.fill !== 'metro') return;
   if (!state.metroOn || !metroEntry.armed || keyIsHeld()) return;
   // The tick no longer COUNTS the silence — it only asks the clock how much has
   // gone by, the same question closeMetronomeSilence() asks. Counting ticks made
@@ -913,7 +926,7 @@ export function onMetronomeTick(heardAt) {
     // Rests the metronome writes between phrases keep a live take live.
     if (state.entering) touchEntry();
     state.preset = null;
-    render();
+    renderSoon();
   }
 }
 
@@ -978,7 +991,25 @@ function requantizeTake(id) {
   notes.splice(start, last - start + 1, ...out);
 }
 
+// COUNT-IN's end: the metronome calls this at the moment the downbeat after
+// the count is HEARD (performance clock). The take's ruler is laid down right
+// there, starting at the next division of the score, so a first key played on
+// beat 2 is written a beat into the division, after a rest — the silence in
+// front of the first note is part of the take, which is what makes the count
+// mean something. Without a count the take starts at the first key instead.
+export function startTakeAt(t) {
+  state.countingIn = false;
+  if (!state.metroOn || state.fill !== 'metro' || !Number.isFinite(t)) return;
+  const end = totalUnits();
+  const box = boxUnits();
+  grid = {
+    at: t, units: Math.ceil(end / box) * box, beat: entryBeatMs(), free: false,
+    id: `${Date.now().toString(36)}.${++takeSeq}`, from: end,
+  };
+}
+
 export function stopMetronomeEntry() {
+  state.countingIn = false;
   metroEntry.armed = false;
   metroEntry.held = 0;
   metroEntry.idleUnits = 0;
@@ -1063,7 +1094,6 @@ export function clearAll() {
 }
 
 export function deleteLast() {
-  if (state.lesson) return;
   pushHist();
   state.notes.pop();
   render();

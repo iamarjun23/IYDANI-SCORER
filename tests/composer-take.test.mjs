@@ -287,5 +287,82 @@ for (const early of [5, 20, 40, 80, 150]) {
   quantize = 1;
 }
 
+// ---------- input delay: every key 40 ms late, taken back off ----------
+{
+  quantize = 1;
+  take(120, PHRASE, () => 40);
+  assert.notDeepEqual(strip(notes()), want(PHRASE), 'without the delay set, 40 ms late is a danta late'); checks++;
+  state.inputLatency = 40;
+  take(120, PHRASE, () => 40);
+  is(strip(notes()), want(PHRASE), 'input delay 40 ms: the phrase lands exactly on the clicks');
+  state.inputLatency = 0;
+}
+
+// ---------- count-in: nothing written during the count, the take opens on the downbeat ----------
+{
+  const { startTakeAt } = await import('../src/renderer/score.js');
+  const { boxUnits } = await import('../src/renderer/timesig.js');
+  const play = (at, beats) => {
+    clock = at;
+    closeMetronomeSilence();
+    const i = addNote(0, { playSound: false });
+    if (i == null) return null;
+    beginMetronomeEntry();
+    const up = startHoldPromotion(i, state.sym);
+    clock = at + beats * 500;
+    up();
+    endMetronomeEntry();
+    return i;
+  };
+  const begin = written => {
+    stopMetronomeEntry();
+    Object.assign(state, { metroOn: true, fill: 'metro', holdWrites: 'time', sym: 'bindu', quantize: 1, bpm: 120 });
+    state.notes = written; state.hist = [];
+    state.countingIn = true;
+  };
+
+  begin([]);
+  is(play(1000, 0.5), null, 'a key during the count is heard, not written');
+  is(state.notes.length, 0, 'the count writes nothing');
+  startTakeAt(3000);
+  is(state.countingIn, false, 'the downbeat after the count opens recording');
+  play(3500, 1);                       // played on beat 2 of the take
+  is(strip(notes()), [{ at: 8, units: 8 }], 'a first key on beat 2 is written after a one-beat rest');
+
+  // Music already written: the take starts on the NEXT division, not mid-way.
+  begin([{ type: 'rest', sym: 'rest_symbol_1', dur: 3 }]);
+  startTakeAt(3000);
+  play(3000, 1);
+  is(strip(notes()), [{ at: boxUnits(), units: 8 }], 'the take opens at the next division of the score');
+}
+
+// ---------- a repeated pitch re-pressed before its note-off ----------
+//
+// A DAW or a MIDI file driving the app overlaps repeated notes: on, on, off,
+// off. The first off belongs to the FIRST note; ending the second note on it
+// wrote a danta and a rest where two full notes were played.
+{
+  const { noteOn, noteOff } = await import('../src/renderer/midi-input.js');
+  // The keyboard is the instrument, so no sample voice (and no AudioContext).
+  globalThis.WebMidi = { enabled: true, outputs: [{ id: 'piano', name: 'Piano' }] };
+  globalThis.requestAnimationFrame = () => 0;
+  state.midiSink = 'device';
+  stopMetronomeEntry();
+  Object.assign(state, { metroOn: true, fill: 'metro', holdWrites: 'time', sym: 'bindu', quantize: 1, bpm: 120 });
+  state.notes = []; state.hist = [];
+  const beat = 500;
+  const at = t => { clock = t; return t; };
+  onMetronomeTick(at(10000));
+  noteOn(64, 90, at(10000));
+  tickScoreClock(beat);
+  noteOn(64, 90, at(10000 + beat));         // re-press, first key never let go
+  noteOff(64, at(10000 + beat + 40));       // the FIRST note's off, late
+  tickScoreClock(beat);
+  noteOff(64, at(10000 + 2 * beat));        // the second note's own off
+  is(strip(notes()), [{ at: 0, units: 8 }, { at: 8, units: 8 }],
+    'two overlapped repeats are two bindus, not a bindu and a danta');
+  stopMetronomeEntry();
+}
+
 stopMetronomeEntry();
 console.log(`composer-take: ${checks} checks passed`);

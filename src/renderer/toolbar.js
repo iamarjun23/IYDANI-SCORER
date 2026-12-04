@@ -19,23 +19,6 @@ import { exportMP3 } from './mp3.js';
 import { exportMIDI } from './midi-export.js';
 import { refreshMidiStatus } from './midi-input.js';
 import { setSetting } from './settings.js';
-import { INSTRUMENTS } from './config.js';
-import { currentInstrument, setInstrument, pluck, freqOf } from './audio.js';
-
-// Fill the instrument dropdown from INSTRUMENTS, so a new set is one row in
-// config.js and a folder of samples. A change is saved, loaded, and then
-// previewed with a Sa, so the choice is heard straight away.
-function installInstruments() {
-  const sel = document.getElementById('instrument');
-  if (!sel) return;
-  for (const i of INSTRUMENTS) sel.add(new Option(i.name, i.id));
-  sel.value = currentInstrument().id;
-  sel.addEventListener('change', async () => {
-    setSetting('instrument', sel.value);
-    await setInstrument(sel.value);
-    pluck(freqOf(0, 0), 0.6);
-  });
-}
 
 function setMode(mode) {
   const was = state.mode;
@@ -138,7 +121,6 @@ export function wireToolbar() {
   document.getElementById('bMidi').addEventListener('click', exportMIDI);
   document.getElementById('metroBtn').addEventListener('click', toggleMetronome);
   installMetronomeSounds();
-  installInstruments();
   document.getElementById('pageViewBtn').addEventListener('click', togglePageView);
   document.getElementById('pageViewBtn').classList.toggle('on', state.pageView);
   document.getElementById('gutterBtn').addEventListener('click', toggleGutter);

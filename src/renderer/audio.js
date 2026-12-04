@@ -1,25 +1,14 @@
-// Web Audio engine. The ONLY sound source is the recorded note set in
+// Web Audio engine. The ONLY sound source is the recorded piano in
 // renderer/samples/ — there is no synthesised fallback. A note asked for before
 // the samples have finished decoding is held and played the moment they are
-// ready, rather than being faked with oscillators, so the very first key press
-// of a session sounds like every one after it.
-//
-// The samples cover two octaves, C3-B3 and C5-B5 (MIDI 48-59 and 72-83). The
-// middle octave was never recorded, so any pitch is played by taking the
-// NEAREST sample and shifting it with playbackRate. Madhya therefore comes off
-// the edges of the two recorded sets and is never shifted more than 6
-// semitones — much closer than transposing a whole octave. Recording the middle
-// octave and dropping it in as n60..n71.wav is all it would take to remove the
-// shifting entirely; nothing else here has to change.
+// ready, so the very first key press of a session sounds like every one after
+// it. Any pitch is played by taking the NEAREST recording and shifting it with
+// playbackRate (never more than a semitone).
 
 import { state } from './state.js';
 import {
-  instrumentById, sampleUrl, SAMPLE_GAIN, RELEASE_SHARE, RELEASE_MAX_SECONDS, RING_MIN_SECONDS, AUDIO_LATENCY_HINT, AUDIO_LATENCY_HINT_OTHER, semiOf,
-  SAMPLE_LOOP_AT, SAMPLE_LOOP_MIN, SAMPLE_LOOP_SEARCH, SAMPLE_SUSTAIN_MAX, SAMPLE_SUSTAIN_LOOP,
-  HELD_FADE_T,
-  SUSTAIN_FLOOR, SUSTAIN_DECAY_T, SUSTAIN_DECAY_MIN_T, SUSTAIN_TONE_T,
-  SUSTAIN_TONE_FROM_HZ, SUSTAIN_TONE_TO_HZ,
-  SUSTAIN_TONE_FROM_RATIO, SUSTAIN_TONE_TO_RATIO,
+  INSTRUMENT, sampleUrl, SAMPLE_GAIN, RELEASE_SHARE, RELEASE_MAX_SECONDS, REST_RELEASE_SECONDS, RING_MIN_SECONDS,
+  AUDIO_LATENCY_HINT, AUDIO_LATENCY_HINT_OTHER, semiOf, SAMPLE_SUSTAIN_MAX, HELD_FADE_T,
 } from './config.js';
 
 let ctx = null;
@@ -41,87 +30,41 @@ function audio() {
 
 const buffers = new Map();      // MIDI note -> AudioBuffer
 const onsets = new Map();       // MIDI note -> seconds of silence to skip
-const loops = new Map();        // MIDI note -> { start, end } sustain region
-// buildSustainLoop() REWRITES the region it finds — it flattens the decay
-// across it and crossfades the wrap — so the buffer it is given can no longer
-// be played straight through: past loopEnd the material is a step down from
-// the flattened region, a drop no envelope asked for. It therefore works on a
-// COPY. `buffers` stays the recording exactly as it was made, which is what a
-// held live key plays: its own decay IS the fade a piano key has when the key
-// is kept down, and no loop can imitate that without freezing the tone.
-const loopBuffers = new Map();  // MIDI note -> the same recording, loop-prepared
-let inst = null;                // the instrument loaded or loading — config.js
-let ready = null;               // resolves once `inst` has been fetched and decoded
+let ready = null;                // resolves once the samples have been fetched and decoded
 
-// Which instrument the notes are played on. Before setInstrument() has run —
-// and under the node tests, which never run it — that is the saved setting.
-export function currentInstrument() {
-  return inst || instrumentById(state.instrument);
+// Start loading the recordings (once). Called at start-up so the notes are
+// decoded by the time anyone plays one.
+export function loadSamples() {
+  return ready || (ready = loadInstrument());
 }
 
-// Swap the recordings every voice is built from. Called once at start-up with
-// the saved choice and again whenever it is changed. Voices already sounding
-// keep the buffers they were started on; everything after takes the new set.
-// A load that finishes after another instrument has been chosen is thrown
-// away rather than mixed into it.
-export function setInstrument(id) {
-  const next = instrumentById(id);
-  if (next === inst && ready) return ready;
-  inst = next;
-  buffers.clear(); onsets.clear(); loops.clear(); loopBuffers.clear();
-  if (bus) bus.tone.frequency.value = toneFor(next, bus.context);
-  ready = loadInstrument(next);
-  return ready;
-}
-
-async function loadInstrument(next) {
+async function loadInstrument() {
   // The `dng:` scheme only exists inside the app. Under a node test this module
   // is imported for its pure helpers, so don't fill the log with failures.
   if (typeof window === 'undefined') return;
-  const notes = Object.keys(next.cents).map(Number);
+  const notes = Object.keys(INSTRUMENT.cents).map(Number);
   const decoded = await Promise.all(notes.map(async midi => {
     try {
-      const res = await fetch(sampleUrl(next, midi));
+      const res = await fetch(sampleUrl(INSTRUMENT, midi));
       if (!res.ok) throw new Error(`${res.status}`);
       return [midi, await audio().decodeAudioData(await res.arrayBuffer())];
     } catch (err) {
-      console.error(`[audio] ${next.dir}/n${midi} failed to load:`, err.message);
+      console.error(`[audio] ${INSTRUMENT.dir}/n${midi} failed to load:`, err.message);
       return null;
     }
   }));
   for (const entry of decoded) {
-    // One sample per task: the loop search is ~3 ms a note here and several
-    // times that on an old machine, and 26 of them back to back froze the
-    // window while it was opening.
+    // One sample per task, so a big set never freezes the window as it opens.
     await nextTask();
-    if (inst !== next) return;
     if (!entry) continue;
     const [midi, buf] = entry;
     buffers.set(midi, buf);
-    const src = buf.getChannelData(0);
-    onsets.set(midi, onsetOffset(src, buf.sampleRate));
-    // The loop is cut out of a duplicate, not out of the recording — see
-    // loopBuffers. The copy is only kept if a loop was actually found.
-    if (SAMPLE_SUSTAIN_LOOP) {
-      const data = src.slice();
-      const loop = buildSustainLoop(data, buf.sampleRate, freqOfMidi(midi));
-      if (loop) {
-        // A looped voice never plays past loopEnd (nothing turns `loop` off),
-        // so the copy stops there: ~0.6 s instead of the whole 8 s file, about
-        // 38 MB less for the Steinway set.
-        const keep = Math.min(data.length, Math.ceil(loop.end * buf.sampleRate) + 128);
-        const copy = ctx.createBuffer(1, keep, buf.sampleRate);
-        copy.copyToChannel(data.subarray(0, keep), 0);
-        loops.set(midi, loop);
-        loopBuffers.set(midi, copy);
-      }
-    }
+    onsets.set(midi, onsetOffset(buf.getChannelData(0), buf.sampleRate));
   }
   const lead = [...onsets.values()];
   const meanLead = lead.length ? lead.reduce((a, b) => a + b, 0) / lead.length : 0;
-  console.info(`[audio] ${next.name}: ${buffers.size}/${notes.length} note samples decoded`
-    + ` — skipping ${(meanLead * 1000).toFixed(0)}ms of lead-in silence,`
-    + ` ${loops.size} with a sustain loop`);
+  console.info(`[audio] ${INSTRUMENT.name}: ${buffers.size}/${notes.length} note samples decoded`
+    + ` — skipping ${(meanLead * 1000).toFixed(0)}ms of lead-in silence`);
 }
 
 // Let the window draw and take input, then carry on. NOT setTimeout: Chromium
@@ -137,10 +80,9 @@ export function nextTask() {
   });
 }
 
-// The rate factor that puts recording `src` of the current instrument on
-// A=440 — see `cents` in config.js.
+// The rate factor that puts recording `src` on A=440 — see `cents` in config.js.
 function tuning(src) {
-  return Math.pow(2, -(currentInstrument().cents[src] || 0) / 1200);
+  return Math.pow(2, -(INSTRUMENT.cents[src] || 0) / 1200);
 }
 
 
@@ -164,100 +106,6 @@ export function onsetOffset(data, sampleRate) {
   return Math.max(0, i / sampleRate - ONSET_GUARD);
 }
 
-// The sustain region, MEASURED off the recording rather than declared.
-//
-// Taken from SAMPLE_LOOP_AT, which is past the attack transient and inside the
-// part of the tail measured at 0.985-1.000 correlation per period across all 24
-// files. Two things then have to be true of it, and each is a separate failure
-// you can hear.
-//
-// THE LENGTH IS FOUND BY CORRELATION, not by arithmetic on the note's nominal
-// pitch. Rounding SAMPLE_LOOP_MIN up to whole equal-tempered periods looks
-// exact and is not: this set is tuned +1.5 to +9.5 cents sharp (see
-// `cents` in config.js), and 120 ms of the top octave is over a hundred periods,
-// so a few cents of error accumulates into most of a period of drift. Measured
-// that way the high notes wrapped ANTI-PHASE — correlation -0.11 to -0.71,
-// which is a click on every pass. So the length is chosen by searching from
-// SAMPLE_LOOP_MIN up across SAMPLE_LOOP_SEARCH for the offset whose material
-// best matches the start, which finds the recording's true period whatever it is tuned to.
-//
-// AND THE REGION IS FLATTENED in place. The natural decay across a 120 ms
-// window at 0.4 s runs from 1.5 dB in the low octave to 9.4 dB in the high one,
-// so a loop taken raw steps back up to its opening level on every pass — a
-// tremolo at the loop rate, which is worse than the silence it was meant to
-// cure. The decay is exponential, so cancelling it is one gain curve: scale
-// sample i by (a0/a1)^(i/len), measured over one period at each end.
-//
-// The tail past loopEnd is left untouched and is never heard, because a looped
-// voice never reaches it. The array is MUTATED: it is the decoded buffer's own
-// channel data, which is the point — the correction lives in the buffer, so
-// every voice built from it sustains without repeating the arithmetic.
-function windowRMS(data, from, len) {
-  let sum = 0;
-  for (let i = from; i < from + len; i += 1) sum += data[i] * data[i];
-  return Math.sqrt(sum / len);
-}
-
-// Normalised cross-correlation of two windows. Normalised because the tail is
-// decaying: the two windows differ in LEVEL by design, and what is being asked
-// is whether they have the same SHAPE.
-function windowMatch(data, a, b, len) {
-  let num = 0, da = 0, db = 0;
-  for (let i = 0; i < len; i += 1) {
-    const p = data[a + i], q = data[b + i];
-    num += p * q; da += p * p; db += q * q;
-  }
-  return da > 0 && db > 0 ? num / Math.sqrt(da * db) : 0;
-}
-
-export function buildSustainLoop(data, rate, freq) {
-  const period = rate / freq;
-  if (!(period > 1) || !(rate > 0) || !(data && data.length)) return null;
-  const start = Math.round(SAMPLE_LOOP_AT * rate);
-  const p = Math.round(period);
-  const target = Math.max(p, Math.round(SAMPLE_LOOP_MIN * rate));
-  const win = p * 3;
-  const lo = Math.max(p, target - p);
-  const hi = target + Math.max(p, Math.round(SAMPLE_LOOP_SEARCH * rate));
-  if (start < 1 || start + hi + win >= data.length) return null;
-
-  let len = target;
-  let best = -2;
-  for (let L = lo; L <= hi; L += 1) {
-    const c = windowMatch(data, start, start + L, win);
-    if (c > best) { best = c; len = L; }
-  }
-  const end = start + len;
-
-  const a0 = windowRMS(data, start, p);
-  const a1 = windowRMS(data, end - p, p);
-  // Clamped: a pathological ratio would amplify the tail's noise floor rather
-  // than the note. 4x is 12 dB, well past the 9.4 dB worst case measured.
-  // BOTH ways: a piano's strings beat, so across some loop lengths the level
-  // RISES, and a ratio floored at 1 left that as a step down at every wrap.
-  const ratio = a0 > 0 && a1 > 0 ? Math.min(4, Math.max(0.25, a0 / a1)) : 1;
-  if (ratio !== 1) {
-    for (let i = 0; i < len; i += 1) data[start + i] *= Math.pow(ratio, i / len);
-  }
-
-  // Crossfade the wrap. Correlation finds the best whole-cycle length there is,
-  // not a perfect one — the quietest recording in the set still left a step of
-  // 1.4x the local RMS at the junction, which is a tick once a pass. Fading the
-  // material that runs up to loopStart into the end of the loop makes the last
-  // samples before the wrap converge on the ones before the start, so what
-  // plays next continues them. Standard sampler practice, and the reason a
-  // loop point does not have to be found to the sample.
-  const fade = Math.min(p, Math.floor(len / 4));
-  if (fade > 1 && start - fade >= 0) {
-    for (let i = 0; i < fade; i += 1) {
-      const w = i / fade;
-      data[end - fade + i] = data[end - fade + i] * (1 - w) + data[start - fade + i] * w;
-    }
-  }
-  return { start: start / rate, end: end / rate, match: best };
-}
-
-
 // Decoding needs a context, so make one up front instead of waiting for the
 // first note — that wait is exactly what used to leave the first note sampleless.
 try { audio(); } catch (err) {
@@ -269,14 +117,12 @@ try { audio(); } catch (err) {
 // somewhere to go, and the limiter only acts on what still peaks over. Live
 // playback and the MP3 render build the SAME bus, so the file cannot sound
 // different from the editor.
-// The bus's lowpass for `instrument` — its toneHz, or wide open at 0. Wide open
-// is the top of the band rather than no filter, so the live bus can be retuned
-// in place when the instrument changes.
+// The bus's lowpass: the instrument's toneHz, or wide open at 0.
 function toneFor(instrument, context) {
   return instrument.toneHz > 0 ? instrument.toneHz : context.sampleRate / 2;
 }
 
-export function createMasterBus(context, instrument = currentInstrument()) {
+export function createMasterBus(context, instrument = INSTRUMENT) {
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -4;
   limiter.knee.value = 12;
@@ -307,82 +153,35 @@ function masterBus(context) {
 // is a click on every single note. An instrument's `attack` says how much
 // longer than that; CLICK_ATTACK is the shortest fade that does not click.
 const CLICK_ATTACK = 0.003;
-const attackLen = () => Math.max(CLICK_ATTACK, currentInstrument().attack);
+const attackLen = () => Math.max(CLICK_ATTACK, INSTRUMENT.attack);
 
 // What a release ramps down to. Exponential ramps cannot reach zero, so this is
-// the conventional near-silence they aim at, named because the sustain decay
-// now has to stay clear of it — see sustainLevelAt().
+// the conventional near-silence they aim at.
 const RELEASE_FLOOR = 0.0001;
 
-// ---------- how a sounding note ages ----------
-//
-// See the sustain block in config.js for why a held voice must not simply hold.
-// Both halves are pure and both are used THREE times — the live voice, the
-// struck voice and the offline MP3 render — because a file that shaped its
-// notes differently from the editor would not be the same performance.
-
-// The level a voice has reached `elapsed` seconds into its decay.
-// Written out rather than read back off the AudioParam because the release has
-// to be scheduled AHEAD, at a time that has not happened yet: a ramp booked
-// from a stale value steps the note back up to full before falling, which is a
-// bump on the end of every note.
-export function sustainLevelAt(level, elapsed, decayT = SUSTAIN_DECAY_T) {
-  const t = Math.max(0, Number(elapsed) || 0);
-  const v = level * (SUSTAIN_FLOOR + (1 - SUSTAIN_FLOOR) * Math.exp(-t / decayT));
-  // Never below the value the release ramps TO. The decay now runs all the way
-  // to silence, so a note released after a very long hold reaches a level under
-  // RELEASE_FLOOR — and an exponential ramp whose start is below its target
-  // ramps UPWARDS, which would swell the note at the moment it is let go.
-  return Math.max(v, RELEASE_FLOOR);
-}
-
-// The two ends of the darkening sweep for a note at `freq`. Held clear of the
-// note's own pitch at both ends — see config.js. Guarded against a bad
-// frequency so a filter is never handed a NaN, which silences the voice
-// outright rather than failing loudly.
-export function sustainTone(freq) {
-  const f = Number(freq) > 0 ? Number(freq) : 440;
-  return {
-    from: Math.max(SUSTAIN_TONE_FROM_HZ, f * SUSTAIN_TONE_FROM_RATIO),
-    to: Math.max(SUSTAIN_TONE_TO_HZ, f * SUSTAIN_TONE_TO_RATIO),
-  };
-}
-
-// The decay's time constant for a note whose sustained part — written end
-// minus the point the loop takes over — is `span` seconds. See
-// SUSTAIN_DECAY_MIN_T: a fixed constant held every one-beat note flat.
-export function sustainDecayT(span) {
-  return Math.min(SUSTAIN_DECAY_T, Math.max(SUSTAIN_DECAY_MIN_T, Number(span) || 0));
-}
-
 // The whole envelope of one played note of written length `d`: attack, the
-// decay, the release. Returns when it has rung out. `loopAt` is how long after
-// the voice starts the loop takes over (null: no loop). ONE function for the
-// Play button and the MP3 render, so a note cannot age differently in the file.
-//
-// The decay starts where the recording stops falling by itself, and before
-// that the recording is left alone. Looped, that is the loop point. Unlooped
-// it is the instrument's `fadeAt`, with a held key's own fade — the recording sits on a
-// residue instead of dying, and a played note must not end on that buzz any
-// more than a held key may.
-export function shapeNote(param, level, t, d, loopAt = null) {
+// recording's own decay (a fade from the instrument's `fadeAt` once it stops
+// falling by itself), the release. Returns when it has rung out. ONE function
+// for the Play button and the MP3 render, so a note cannot age differently in
+// the file. `dry`: silence follows, so there is nothing to crossfade into.
+export function shapeNote(param, level, t, d, dry = false) {
   // Never more than half the note, or a short note is still fading in when it
   // ends. Never under CLICK_ATTACK either.
   const atk = Math.max(CLICK_ATTACK, Math.min(attackLen(), d / 2));
   attackOnly(param, level, t, atk);
-  const looped = loopAt != null;
   // Held for the whole written value, released AFTER it over a short tail that
   // crossfades into the next note's attack — see RELEASE_SHARE.
-  const ring = Math.max(ringLength(d), CLICK_ATTACK);
+  const ring = Math.max(dry ? REST_RELEASE_SECONDS : ringLength(d), CLICK_ATTACK);
   const hold = t + Math.max(d, atk);
-  const from = t + Math.max(looped ? loopAt : currentInstrument().fadeAt, atk);
+  const from = t + Math.max(INSTRUMENT.fadeAt, atk);
   let end = level;
   // Only if the note lasts that long: a decay booked past `hold` would land in
   // the middle of the release ramp.
   if (from < hold) {
-    const decayT = looped ? sustainDecayT(hold - from) : HELD_FADE_T;
-    param.setTargetAtTime(level * SUSTAIN_FLOOR, from, decayT);
-    end = sustainLevelAt(level, hold - from, decayT);
+    param.setTargetAtTime(0, from, HELD_FADE_T);
+    // Never below the value the release ramps TO: an exponential ramp whose
+    // start is below its target ramps UPWARDS and would swell the note.
+    end = Math.max(level * Math.exp(-(hold - from) / HELD_FADE_T), RELEASE_FLOOR);
   }
   // Pin the level the decay has ACTUALLY reached, never the struck level —
   // that would step the note back up to full at the moment it is let go.
@@ -400,20 +199,6 @@ export function shapeNote(param, level, t, d, loopAt = null) {
 export function attackOnly(param, level, t, atk = attackLen()) {
   param.setValueAtTime(0, t);
   param.linearRampToValueAtTime(level, t + atk);
-}
-
-// The darkening, as a lowpass whose corner falls away from the strike.
-function shapeTone(context, freq, t) {
-  const { from, to } = sustainTone(freq);
-  const filter = context.createBiquadFilter();
-  filter.type = 'lowpass';
-  // Left at the default 0.7071 Q: this is a tone control, not a resonance, and
-  // any lift at the corner would put a formant on the note that moves as the
-  // corner moves — a wah, which is far more noticeable than the flutter it is
-  // here to remove.
-  filter.frequency.setValueAtTime(Math.min(from, context.sampleRate * 0.45), t);
-  filter.frequency.setTargetAtTime(to, t, SUSTAIN_TONE_T);
-  return filter;
 }
 
 // Which recording to play for a wanted pitch: the nearest one. On a tie prefer
@@ -440,10 +225,9 @@ const midiFromFreq = f => 69 + 12 * Math.log2(f / 440);
 // with the score redraw, and a note started from it lands 7-15ms late depending
 // on how busy the frame was. Ahead-scheduled, the onset is sample-accurate no
 // matter what the main thread is doing.
-// `sustain` is whether this voice may run on past the recording. Playback says
-// yes — a written Maguru has to last four beats and the set is a single pluck
-// that is gone in three seconds. A HELD KEY says no: what it wants is the fade
-// the instrument itself has, and that is the recording, played once.
+// `sustain` true is a played note, whose envelope strike() writes once it knows
+// the note's length. A HELD KEY says false: what it wants is the fade the
+// instrument itself has, and that is the recording, played once.
 function sampleVoice(f, when = null, level = SAMPLE_GAIN, sustain = true) {
   const a = audio();
   if (!buffers.size) return null;
@@ -452,20 +236,8 @@ function sampleVoice(f, when = null, level = SAMPLE_GAIN, sustain = true) {
   if (src == null) return null;
 
   const node = a.createBufferSource();
-  // Within a SUSTAINED voice the loop is unconditional, not reserved for notes
-  // long enough to need it: the prepared copy is flattened, so the material
-  // after loopEnd is a step down from it, and looping means no voice ever
-  // reaches that step. What ends such a note is its envelope, which is where
-  // duration belongs. An unsustained voice plays the untouched recording and
-  // never meets the step at all.
-  const loop = sustain ? loops.get(src) : null;
-  node.buffer = bufferFor(src, !!loop);
-  if (loop) {
-    node.loop = true;
-    node.loopStart = loop.start;
-    node.loopEnd = loop.end;
-  }
-  // tuning() pulls the recording onto concert pitch — every set is a few cents
+  node.buffer = buffers.get(src);
+  // tuning() pulls the recording onto concert pitch — the set is a few cents
   // sharp of A=440, which beats against a live instrument. It is a factor on
   // the rate, so it never changes WHICH sample is chosen.
   node.playbackRate.value = Math.pow(2, (midi - src) / 12) * tuning(src);
@@ -482,33 +254,20 @@ function sampleVoice(f, when = null, level = SAMPLE_GAIN, sustain = true) {
   // falling and sits on a residue — see `fadeAt` in config.js.
   if (!sustain) {
     attackOnly(g.gain, level, t);
-    g.gain.setTargetAtTime(0, t + currentInstrument().fadeAt, HELD_FADE_T);
+    g.gain.setTargetAtTime(0, t + INSTRUMENT.fadeAt, HELD_FADE_T);
   }
-  // The darkening only makes sense over a LOOPED voice: a sample with no loop
-  // runs out on its own and is already losing its top as it decays, so filtering
-  // it would take away tone the recording was going to lose anyway.
-  node.connect(loop ? shapeTone(a, f, t).connect(g) : g).connect(masterBus(a));
+  node.connect(g).connect(masterBus(a));
   // Start AT the attack, not at sample zero — see the note at the top.
   const onset = onsets.get(src) || 0;
   node.start(t, onset);
-  // When, after its start, this voice stops being the recording and becomes
-  // the loop — in real time, so the shift is divided back out.
-  const loopAt = loop ? (loop.start - onset) / node.playbackRate.value : null;
   // `level` rides on the voice so strike() holds it at the level it was
   // actually started at, rather than snapping every voice back to SAMPLE_GAIN.
-  return { node, g, at: t, level, loopAt, looped: !!loop, sampled: true, stopped: false };
-}
-
-// Which of the two recordings a voice plays. A looped voice must take the
-// prepared copy — the loop points were measured in it — and everything else
-// takes the untouched one.
-function bufferFor(midi, looped) {
-  return (looped && loopBuffers.get(midi)) || buffers.get(midi);
+  return { node, g, at: t, level, sampled: true, stopped: false };
 }
 
 function whenReady() {
   audio();
-  return ready || setInstrument(state.instrument);
+  return loadSamples();
 }
 
 // Pitch is intervallic from state.saMidi (the tonic key set by the Sa picker).
@@ -632,15 +391,15 @@ export function pluck(f, d = 0.33) {
 
 // The same strike, at a chosen point on the audio clock. `when` in the past is
 // clamped to now, so a scheduler that falls behind still sounds the note.
-export function pluckAt(f, d, when = null) {
+export function pluckAt(f, d, when = null, dry = false) {
   const v = sampleVoice(f, when);
-  if (v) { strike(v, d); damp(lastStrike, Math.round(midiFromFreq(f)), v); return v; }
+  if (v) { strike(v, d, dry); damp(lastStrike, Math.round(midiFromFreq(f)), v); return v; }
   // Samples still decoding: play this note as soon as they land — but never
   // long after its moment has gone, or a stale note fires over a later one.
   whenReady().then(() => {
     if (when != null && audioNow() > when + 0.25) return;
     const late = sampleVoice(f, when);
-    if (late) strike(late, d);
+    if (late) strike(late, d, dry);
   });
   return null;
 }
@@ -675,8 +434,8 @@ export function damp(last, key, v) {
 
 // Measured from the voice's OWN start, which for a scheduled note is in the
 // future.
-function strike(v, d) {
-  v.end = shapeNote(v.g.gain, v.level ?? SAMPLE_GAIN, v.at, d, v.loopAt);
+function strike(v, d, dry = false) {
+  v.end = shapeNote(v.g.gain, v.level ?? SAMPLE_GAIN, v.at, d, dry);
   v.node.stop(v.end);
 }
 
@@ -693,12 +452,7 @@ function strike(v, d) {
 export function startSustain(f, gain = 1) {
   const level = SAMPLE_GAIN * Math.max(0, Number(gain) || 0);
   // NOT sustained: a held key plays the recording once and lets it die, which
-  // is what the instrument does under a finger that stays down. The loop was
-  // making it ring instead — past SAMPLE_LOOP_AT the tone stops changing, and
-  // a stationary tone is heard as a ring for as long as it is there, which on
-  // a long hold is seconds of it. Nothing about the loop could fix that (see
-  // config.js, where nine cuts of it were measured): what is wrong with a
-  // frozen tone is that it does not move, not where it was cut.
+  // is what the instrument does under a finger that stays down.
   const v = sampleVoice(f, null, level, false);
   // The recording runs out on its own, so a key whose release never arrives —
   // a missed MIDI note-off — can no longer drone. The cap is kept anyway: it
@@ -739,6 +493,14 @@ export function stopSustain(voice) {
   voice.node.stop(t + RING_MIN_SECONDS + 0.02);
 }
 
+// True when the note at sequence index `k` is followed by silence — a rest or
+// the end — once its own tied continuations are skipped. See REST_RELEASE_SECONDS.
+export function beforeSilence(seq, k) {
+  let j = k + 1;
+  while (seq[j]?.n.type === 'note' && seq[j].n.tie) j++;
+  return !seq[j] || seq[j].n.type === 'rest';
+}
+
 // Render playback without using the speakers. MP3 export calls this with the
 // same expanded sequence used by the Play button, so repeats, rests, ties,
 // tempo and tonic all match what the user hears in the editor.
@@ -759,7 +521,7 @@ export async function renderSequenceOffline(sequence, bpm, clicks = null) {
   const events = [];
   let cursor = 0;
 
-  for (const item of sequence) {
+  for (const [k, item] of sequence.entries()) {
     const n = item.n;
     const dur = Number(n.dur) || 1;
     if (n.type === 'note' && !n.tie) {
@@ -767,17 +529,11 @@ export async function renderSequenceOffline(sequence, bpm, clicks = null) {
       const sourceMidi = nearestSample(wantedMidi);
       const rate = Math.pow(2, (wantedMidi - sourceMidi) / 12) * tuning(sourceMidi);
       const offset = onsets.get(sourceMidi) || 0;
-      // The recording's own end used to be the cap — a release could not be
-      // scheduled past material that did not exist. With a sustain loop there
-      // is always material, so the written value is the only thing that ends a
-      // note, exactly as it is for the Play button. A sample with no loop (too
-      // short to take one) keeps the old cap, or its release would be booked
-      // over silence.
-      const loop = loops.get(sourceMidi);
+      // A release cannot be scheduled past material that does not exist.
       const natural = (buffers.get(sourceMidi).duration - offset) / rate;
-      const want = heldLength(Number(n.full) || dur, tempo);
-      const soundSeconds = loop ? want : Math.min(want, natural);
-      events.push({ wantedMidi, sourceMidi, rate, offset, start: cursor, soundSeconds, loop });
+      const soundSeconds = Math.min(heldLength(Number(n.full) || dur, tempo), natural);
+      events.push({ wantedMidi, sourceMidi, rate, offset, start: cursor, soundSeconds,
+        dry: beforeSilence(sequence, k) });
     }
     cursor += dur * stepSeconds;
   }
@@ -799,26 +555,13 @@ export async function renderSequenceOffline(sequence, bpm, clicks = null) {
 
   for (const event of events) {
     const source = offline.createBufferSource();
-    source.buffer = bufferFor(event.sourceMidi, !!event.loop);
+    source.buffer = buffers.get(event.sourceMidi);
     source.playbackRate.value = event.rate;
-    // The same loop the live voice takes, so the file cannot sound different
-    // from the editor — which is the whole reason this shares heldLength(),
-    // ringLength() and createMasterBus() with it.
-    if (event.loop) {
-      source.loop = true;
-      source.loopStart = event.loop.start;
-      source.loopEnd = event.loop.end;
-    }
 
     const gain = offline.createGain();
-    // The same envelope and the same darkening the live voice takes, for the
-    // same reason the loop and the master bus are shared: the export is the
-    // performance, so a note may not age differently in the file.
-    const done = shapeNote(gain.gain, SAMPLE_GAIN, event.start, event.soundSeconds,
-      event.loop ? (event.loop.start - event.offset) / event.rate : null);
-    const freq = freqOfMidi(event.wantedMidi);
-    source.connect(event.loop ? shapeTone(offline, freq, event.start).connect(gain) : gain)
-      .connect(trim);
+    // The same envelope the live voice takes: the export is the performance.
+    const done = shapeNote(gain.gain, SAMPLE_GAIN, event.start, event.soundSeconds, event.dry);
+    source.connect(gain).connect(trim);
     source.start(event.start, event.offset);
     source.stop(Math.min(duration, done));
     damp(struck, event.wantedMidi, { g: gain, node: source, at: event.start, end: done });

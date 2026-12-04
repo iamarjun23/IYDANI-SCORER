@@ -1,11 +1,10 @@
-// Menubar (File / Edit / View / Plugins / Help) plus the Zoom and Tala
+// Menubar (File / Edit / View / Help) plus the Zoom and Tala
 // pickers that anchor to the toolbar. All of these share one popover.
 
 import { state } from './state.js';
-import { MENUS, TITLES, INSTRUMENTS } from './config.js';
+import { MENUS, TITLES, INPUT_DELAYS } from './config.js';
 import { shortcutLabel } from './platform.js';
 import { show, hide, pop } from './popover.js';
-import { openAuth } from './auth-ui.js';
 import { undo, redo } from './history.js';
 import { clearAll, clearBars, loadPreset, requantizeTakes } from './score.js';
 import { downloadJSON, exportSVG } from './io.js';
@@ -14,7 +13,6 @@ import { toggleTheme } from './theme.js';
 import { openLegend } from './legend.js';
 import { openAbout } from './about.js';
 import { checkForUpdates } from './updater-ui.js';
-import { openMonitor } from './midi-monitor.js';
 import { exportMP3 } from './mp3.js';
 import { exportMIDI } from './midi-export.js';
 import { exportPDF } from './pdf.js';
@@ -94,9 +92,9 @@ const CHECKED = {
   holdTime:    () => state.holdWrites === 'time',
   holdFixed:   () => state.holdWrites === 'fixed',
   holdPalette: () => state.holdWrites === 'palette',
-  // The Plugins menu's instruments, another radio group.
-  ...Object.fromEntries(INSTRUMENTS.map(i => [`inst:${i.id}`, () => state.instrument === i.id])),
   ...Object.fromEntries([1, 2, 4, 8].map(q => [`q:${q}`, () => state.quantize === q])),
+  ...Object.fromEntries(INPUT_DELAYS.map(ms => [`lat:${ms}`, () => state.inputLatency === ms])),
+  countIn: () => state.countIn,
 };
 
 function menuHtml(name) {
@@ -125,7 +123,6 @@ function doAct(a) {
     case 'legend':     openLegend(); break;
     case 'about':      openAbout(); break;
     case 'checkUpdates': checkForUpdates(); break;
-    case 'midiMonitor': openMonitor(); break;
     case 'undo':       undo(); break;
     case 'redo':       redo(); break;
     case 'clearAll':   clearAll(); break;
@@ -145,16 +142,12 @@ function doAct(a) {
     case 'holdFixed':   setSetting('holdWrites', 'fixed'); break;
     case 'holdPalette': setSetting('holdWrites', 'palette'); break;
     default:
-      // An instrument goes through the toolbar dropdown, so the two never
-      // disagree and the save / load / preview Sa live in one place (toolbar.js).
       // The grid is both record quantize and, as Logic's region Quantize, a
       // re-snap of every take already recorded (one undo; raw timing is kept).
       if (a.startsWith('q:')) { setSetting('quantize', Number(a.slice(2))); requantizeTakes(); }
-      else if (a.startsWith('inst:')) {
-        const sel = document.getElementById('instrument');
-        sel.value = a.slice(5);
-        sel.dispatchEvent(new Event('change'));
-      }
+      // Not retroactive: the delay applies to keys from now on.
+      else if (a.startsWith('lat:')) setSetting('inputLatency', Number(a.slice(4)));
+      else if (a === 'countIn') setSetting('countIn', !state.countIn);
   }
 }
 
@@ -230,10 +223,6 @@ export function wireMenus() {
   document.getElementById('zoomBtn').addEventListener('click', openZoomPicker);
   window.addEventListener('resize', () => { if (fitting) fitPage(); });
   document.getElementById('timeSigBtn').addEventListener('click', openTimeSigPicker);
-  // The header's account button opens the real account dialog. What used to be
-  // here was a popover with a hardcoded "Guest User / Offline Mode" and a Sign
-  // In that did nothing.
-  document.getElementById('profileBtn').addEventListener('click', openAuth);
 
   // doc tab change updates the tala line
   document.addEventListener('tala:changed', updateTalaLine);

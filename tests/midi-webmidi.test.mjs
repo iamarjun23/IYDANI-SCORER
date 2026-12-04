@@ -81,11 +81,7 @@ assert.deepEqual(s.inputs.map(i => i.name), ['Keystation 61', 'KOMPLETE KONTROL 
 // state.midiSync too — whether a device sends clock at all is a fact about the
 // device and the dock reports it either way; only the SOUNDING is gated on the
 // setting. See midi-clock.js.
-// 'midimessage' is the RAW stream, tapped for the monitor — see
-// midi-monitor.js. It rides with the clock and for the same reason: what an
-// instrument sends is a fact about the instrument, and reading the bytes is
-// the only way to settle it.
-const CLOCK = ['clock', 'continue', 'midimessage', 'songposition', 'start', 'stop'];
+const CLOCK = ['clock', 'continue', 'songposition', 'start', 'stop'];
 const KEYS = ['allnotesoff', 'allsoundoff', 'controlchange', 'noteoff', 'noteon'];
 const WANT = [...CLOCK, ...KEYS].sort();
 assert.deepEqual(a.events(), WANT, 'note, panic, pedal and clock events must all be bound');

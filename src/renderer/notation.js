@@ -1431,11 +1431,7 @@ function rowSVG(row, hl, at, interactive = true) {
     // marking both would light a glyph that is not being heard yet.
     const active = nowEntry ? e === nowEntry
       : (hl != null && e.index != null && hl === e.index);
-    // A lesson's hit/miss marks, on screen only — an export is never marked.
-    const mark = interactive && state.lesson && e.index != null
-      ? state.lesson.marks[e.index] : null;
-    const ink = active ? STAFF.playInk
-      : mark ? `var(--lesson-${mark})` : STAFF.noteInk;
+    const ink = active ? STAFF.playInk : STAFF.noteInk;
 
     if (n.type === 'rest') {
       // Rests are drawn markup now, so the playback lift rides the same
@@ -1530,10 +1526,8 @@ function rowSVG(row, hl, at, interactive = true) {
 // carrying mandra notes grows downward, and anything centred on the row box
 // would drift off the staff it is supposed to be labelling.
 //
-// Every number it places by lives in config.js (GUTTER_*), because pdf.js has
-// to draw this same gutter with jsPDF primitives — no DOM to lay it out — and
-// the two copies had already drifted apart. The horizontal offsets are written
-// here as inline styles for the same reason: the stylesheet keeps the ink
+// Every number it places by lives in config.js (GUTTER_*). The horizontal
+// offsets are written here as inline styles: the stylesheet keeps the ink
 // (colour, font, the shapes' borders), the geometry comes from config.
 
 // The end-of-line bracket's geometry, in staff units. Not in config.js's

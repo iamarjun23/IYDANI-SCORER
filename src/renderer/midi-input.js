@@ -58,9 +58,6 @@ import {
   velocityToRecord,
 } from './midi-device.js';
 import { deviceMemory, rememberDevice, forgetDeviceRange } from './settings.js';
-import {
-  newMonitor, monitorRecord, monitorClear, setMonitorSource,
-} from './midi-monitor.js';
 
 // What a placed key's notehead is. writtenFor() answers WHERE the key sits;
 // this answers what is drawn there, and the two are looked up in one place so
@@ -341,11 +338,6 @@ function bindInputs() {
     input.addListener('continue', onClockContinueMsg);
     input.addListener('stop', onClockStopMsg);
     input.addListener('songposition', onSongPosition);
-    // The RAW stream, for the monitor. On every port for the same reason, and
-    // ahead of everything this module interprets: what a keyboard sends is a
-    // fact, and reading the bytes is the only way to settle a question the
-    // spec leaves unanswerable — see midi-monitor.js.
-    input.addListener('midimessage', onRawMessage);
     clockInputs.add(input);
 
     if (deviceId && input.id !== deviceId) return;
@@ -376,7 +368,6 @@ function unbindInputs() {
     input.removeListener('continue', onClockContinueMsg);
     input.removeListener('stop', onClockStopMsg);
     input.removeListener('songposition', onSongPosition);
-    input.removeListener('midimessage', onRawMessage);
   });
   boundInputs.clear();
   clockInputs.clear();
@@ -399,46 +390,6 @@ function onWebMidiNoteOn(e) {
 
 function onWebMidiNoteOff(e) {
   noteOff(e.note.number, e.timestamp);
-}
-
-// ---------- the raw stream ----------
-//
-// Everything that arrives, decoded and tallied, whether or not this module
-// acts on it. It runs from the moment a port is bound rather than from the
-// moment somebody opens the panel: the interesting message is nearly always
-// one that has already gone past — a Start sent when the metronome was
-// switched on, a controller moved once — and a monitor that only records while
-// it is being watched cannot show it.
-//
-// Cheap by construction: a flood family (clock, active sensing, MTC) increments
-// a counter and is not kept, so a device sending 24 pulses a quarter costs one
-// Map write per pulse and no memory.
-
-const monitor = newMonitor();
-
-function onRawMessage(e) {
-  const data = e?.message?.data ?? e?.data ?? e?.rawData;
-  if (!data) return;
-  monitorRecord(monitor, e?.port?.name ?? e?.target?.name ?? 'unnamed port',
-    data, e?.timestamp ?? performance.now());
-}
-
-// What the panel reads. Handed over as a function rather than imported, so
-// midi-monitor.js stays free of WebMidi and of state.
-export function monitorSnapshot() {
-  const w = wm();
-  return {
-    mon: monitor,
-    meta: {
-      supported: !!w && !!w.supported,
-      enabled,
-      // The request is `{ sysex: false }` and that option is the whole guard —
-      // see the note on applyPermissions() in src/main.js. Reported rather
-      // than assumed, so the panel cannot claim a protection that was lifted.
-      sysex: !!w?.sysexEnabled,
-      inputs: midiInputs(),
-    },
-  };
 }
 
 // ---------- following the keyboard's clock ----------
@@ -608,7 +559,12 @@ function onClockPulse(e) {
   // Following decides WHERE the beat is; the metronome button still decides
   // whether you hear it. Muting the click must not stop the app following, and
   // following must not take the button away.
-  if (state.metroOn) {
+  //
+  // Not under playback: the transport owns the count then and sounds its own
+  // clicks on the SCORE's beats (playback.js). Clicking on the keyboard's
+  // beats as well put two counts in the room at different phases — the same
+  // flam metronome.js's own loop stands down to avoid. The tempo still follows.
+  if (state.metroOn && !state.playing) {
     // Clamped to now: the downbeat straight after a Start has no pulse before
     // it to be announced from, so its time can already have passed by the time
     // the message is delivered. Late by a frame beats not sounding at all.
@@ -941,7 +897,12 @@ export function noteOn(midi, velocity = 64, at) {
     if (typeof document === 'undefined') state.playing = false;
     else stopPlay();
   }
-  if (held.has(midi)) noteOff(midi, at);
+  // A re-press with the key still down — a DAW or a MIDI file driving us
+  // overlaps repeated notes all the time — closes the old note here, and the
+  // old note's own note-off is still coming. Left alone it would end the NEW
+  // note a fraction of a beat in, writing a danta; `stale` swallows it.
+  const stale = held.has(midi) ? (held.get(midi).stale || 0) + 1 : 0;
+  if (stale) noteOff(midi, at, true);
   const sym = state.sym;
   const gain = gainForVelocity(velocity);
 
@@ -978,7 +939,7 @@ export function noteOn(midi, velocity = 64, at) {
     // writable window, and none of it applies to a piano sounding its own key
     // at its own pitch.
     const voice = keySoundsHere() ? startSustain(deviceFreq(midi), gain) : null;
-    held.set(midi, { voice, stopPromotion: () => {}, semi: null, oct: null, written: false });
+    held.set(midi, { voice, stopPromotion: () => {}, semi: null, oct: null, written: false, stale });
     // Published BEFORE the rebuild below, which paints the held keys from it.
     publishHeld();
     if (grew && state.mode === 'midi') buildPiano();
@@ -1007,7 +968,7 @@ export function noteOn(midi, velocity = 64, at) {
   const on = index != null;
   if (on) beginMetronomeEntry();
   const stopPromotion = on ? startHoldPromotion(index, sym, at) : () => {};
-  held.set(midi, { voice, stopPromotion, semi: w.semi, oct: w.oct, written: on });
+  held.set(midi, { voice, stopPromotion, semi: w.semi, oct: w.oct, written: on, stale });
   publishHeld();
 
   // Two keyboards can be on screen, so both are told. highlightSemi() lights
@@ -1055,9 +1016,10 @@ function onControlChange(e) {
   if (e?.controller?.number === 64) setPedal((e.rawValue ?? 0) >= 64);
 }
 
-export function noteOff(midi, at) {
+export function noteOff(midi, at, force = false) {
   const h = held.get(midi);
   if (!h) return;
+  if (h.stale && !force) { h.stale--; return; }
   held.delete(midi);
   publishHeld();
   // Unlit on the key coming UP, never on the pedal: CC 64 holds the SOUND on,
@@ -1080,7 +1042,7 @@ export function noteOff(midi, at) {
 // is exactly the kind that would otherwise ring forever.
 export function releaseAll() {
   // Wrapped: forEach would hand noteOff() the array index as a timestamp.
-  [...held.keys()].forEach(m => noteOff(m));
+  [...held.keys()].forEach(m => noteOff(m, undefined, true));
   pedalDown = false;
   pedalVoices.forEach(stopSustain);
   pedalVoices.clear();
@@ -1305,11 +1267,6 @@ export function installMidiUI() {
     }
     sel.value = s.deviceId || '';
   });
-
-  // The monitor panel reads through this rather than importing anything from
-  // here, which is what keeps it a pure decoder with a panel bolted on.
-  setMonitorSource(monitorSnapshot);
-  document.addEventListener('midi:monitor-clear', () => monitorClear(monitor));
 
   // Ask on load rather than behind a button: the client's setup is a piano
   // that is already plugged in, and a prompt they never see is a feature that

@@ -11,7 +11,6 @@ import {
   SOUND, TIME_UNITS_PER_BEAT, BOXES_PER_ROW, GLYPH_W, GLYPH_W_OF, BOX_PAD, GLYPH_GAP,
   VW, BX0, toMM, PAGE_W_MM, PAGE_H_MM, SHEET_PAD_X, SHEET_W_MM,
   SHEET_PAD_TOP, SHEET_PAD_BOT, PILL_BOTTOM, PILL_H_MM,
-  rgb, SHEET_INK, TONE_BG, TONE_LINE, BRAND_COLOR,
 } from '../src/renderer/config.js';
 
 const units = sym => Math.round(SOUND[sym].dur * TIME_UNITS_PER_BEAT);
@@ -441,22 +440,6 @@ check('the row is exactly the sheet content width', () => {
 
 check('which puts the staff 15mm from each paper edge', () => {
   assert.ok(Math.abs(SHEET_PAD_X + toMM(BX0) - 15) < 0.01);
-});
-
-// Every colour the PDF hands jsPDF has to come out as three real channels.
-// setDrawColor answers a NaN with "Invalid argument passed to jsPDF.f2" thrown
-// several calls away from the constant that caused it, and the stylesheet
-// writes shorthand (#111) as freely as it writes six digits.
-check('every sheet colour converts to three real channels', () => {
-  for (const c of [SHEET_INK, TONE_BG, TONE_LINE, BRAND_COLOR]) {
-    const ch = rgb(c);
-    assert.equal(ch.length, 3, `${c} gives three channels`);
-    for (const v of ch) {
-      assert.ok(Number.isFinite(v) && v >= 0 && v <= 255, `${c} channel ${v} is a byte`);
-    }
-  }
-  assert.deepEqual(rgb('#111'), [17, 17, 17], 'shorthand is expanded, not sliced');
-  assert.deepEqual(rgb('#fdf5c4'), [253, 245, 196]);
 });
 
 check('and the page pill, not the padding, sets the bottom of the type area', () => {

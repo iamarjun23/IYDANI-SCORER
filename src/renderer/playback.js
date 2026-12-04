@@ -13,7 +13,7 @@
 
 import { state } from './state.js';
 import { SVARAS, TIME_UNITS_PER_BEAT, beatSeconds } from './config.js';
-import { pluckAt, freqOf, midiNoteOf, heldLength, audioNow, stopSustain } from './audio.js';
+import { pluckAt, freqOf, midiNoteOf, heldLength, audioNow, stopSustain, beforeSilence } from './audio.js';
 import {
   deviceSink, sendNoteAt, allNotesOff,
   clockSink, sendClockAt, sendClockStart, sendClockStop,
@@ -21,7 +21,7 @@ import {
 import { semiOf } from './config.js';
 import { render, renderPlayhead, expandScore } from './notation.js';
 import { resolveMark } from './repeat-model.js';
-import { clickForBeat, stopScheduledClicks, stopDriving } from './metronome.js';
+import { clickForBeat, resumeCountAt, stopScheduledClicks, stopDriving } from './metronome.js';
 import {
   newClockSender, anchorClockSender, clockSenderRunning, stopClockSender, pumpClockOut,
 } from './midi-clock.js';
@@ -38,6 +38,7 @@ const LEAD_IN = 0.08;
 
 let timer = null;
 let voices = [];
+let scoreGrid = null;          // { at, beat }: the score's next uncounted beat
 // Where a paused run picks up: the sequence it was playing, the item it was
 // on, and what the score looked like then. An edit since makes the stored
 // sequence wrong, so resume starts over rather than playing a stale copy.
@@ -150,6 +151,11 @@ export function startPlay(range = null, seq = null, start = 0) {
   // loop, which runs up to a tick later and would stop the train this one is
   // about to start.
   stopDriving();
+  // The standalone metronome lays its clicks up to SCHEDULE_AHEAD in advance,
+  // on ITS grid. Left queued, the first one or two of them sounded after Play
+  // on the old count, off the beat of the music — reported from the field as
+  // the metronome and the playing not being in sync. One count at a time.
+  stopScheduledClicks();
 
   let next = start;                   // next item to SCHEDULE
   let when = audioNow() + LEAD_IN;    // audio-clock time of seq[next]
@@ -209,7 +215,7 @@ export function startPlay(range = null, seq = null, start = 0) {
           sendNoteAt(midiNoteOf(semi, n.oct), n.vel || 100, when,
             (n.full || n.dur || 1) * beat);
         } else {
-          const voice = pluckAt(freqOf(semi, n.oct), secs, when);
+          const voice = pluckAt(freqOf(semi, n.oct), secs, when, beforeSilence(seq, next));
           if (voice) voices.push(voice);
         }
       }
@@ -237,11 +243,19 @@ export function startPlay(range = null, seq = null, start = 0) {
     // Clicks for the same window. `when` is now the end of everything
     // scheduled so far, so the second test stops the count at the end of the
     // music rather than ticking on over the silence after it.
-    while (clickWhen < now + SCHEDULE_AHEAD && (next < seq.length || clickWhen < when)) {
+    //
+    // Except the beat the music ENDS on, when the metronome is on: the count
+    // carries on past the song (resumeCountAt() at stop), and by the time the
+    // end is noticed that beat is already a few ms gone, so nobody else can
+    // sound it — measured as a one-beat hole in the count right after the song.
+    const lastBeat = state.metroOn ? when + 1e-9 : when;
+    while (clickWhen < now + SCHEDULE_AHEAD && (next < seq.length || clickWhen < lastBeat)) {
       if (state.metroOn) clickForBeat(clickBeat, clickWhen);
       clickBeat += 1;
       clickWhen += beatSeconds(state.bpm);
     }
+    // Where the score's count is, for the metronome to carry on from at stop.
+    scoreGrid = { at: clickWhen, beat: clickBeat };
 
     // Move the highlight to whatever is sounding now.
     let at = shown;
@@ -294,6 +308,10 @@ export function stopPlay(keep = false) {
   if (keep !== true) { paused = null; keep = false; }
   current = null;
   state.playing = false;
+  // The metronome keeps the score's beat rather than starting a count of its
+  // own at whatever moment the song ended.
+  if (scoreGrid) resumeCountAt(scoreGrid.at, scoreGrid.beat);
+  scoreGrid = null;
   clearInterval(timer);
   timer = null;
   // Before the final render(), so the frame that clears the highlight cannot

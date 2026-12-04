@@ -90,7 +90,9 @@ function targetAt(e) {
   }
   if (unit == null) unit = Math.round(unitAtX(rows, best.i, x));
   const y = best.vy + (e.clientY - best.rect.top) * best.ky;
-  const pitch = drag.rest ? null : pitchAtY(y);
+  // A moved note keeps where on it it was grabbed — by the stem, the pitch
+  // would otherwise jump to the rung under the pointer.
+  const pitch = drag.rest ? null : pitchAtY(y - (drag.grabDy || 0));
   return { unit, best, x: best.rect.left + (LPAD + bx) * best.k, pitch };
 }
 
@@ -199,7 +201,7 @@ function overSheet(e) {
 }
 
 export function installNoteDrag() {
-  const idle = () => !state.tool && !state.lesson && !state.playing;
+  const idle = () => !state.tool && !state.playing;
 
   document.getElementById('soundGrid').addEventListener('pointerdown', e => {
     const el = e.target.closest('[data-snd]');
@@ -218,7 +220,15 @@ export function installNoteDrag() {
     const g = e.target.closest('.glyph[data-kind="note"]');
     if (!g || g.dataset.src === '' || !idle() || e.button !== 0) return;
     e.preventDefault();
-    begin({ from: Number(g.dataset.src) }, e);
+    const n = state.notes[Number(g.dataset.src)];
+    const svg = g.ownerSVGElement;
+    let grabDy = 0;
+    if (n && svg) {
+      const r = svg.getBoundingClientRect();
+      const vb = svg.viewBox.baseVal;
+      grabDy = vb.y + (e.clientY - r.top) * (vb.height / (r.height || 1)) - noteY(n.svaraIndex, n.oct);
+    }
+    begin({ from: Number(g.dataset.src), grabDy }, e);
   });
 
   // A drag ends with a click on whatever is under the pointer; it must not

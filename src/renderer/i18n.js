@@ -7,8 +7,7 @@
 //
 // Static markup carries `data-i18n="<English>"` and applyLang() rewrites it;
 // anything built in JS calls l10n() as it builds. The PRINTED SHEET is left alone
-// on purpose — its labels are redrawn by pdf.js with jsPDF's built-in fonts,
-// which have no Indic glyphs, and the sheet and the PDF must say the same thing.
+// on purpose, so the printed sheet and the PDF always say the same thing.
 //
 // Columns follow ORDER. These are a first draft by a non-native speaker and
 // want a musician's eye, the notation terms above all.
@@ -22,9 +21,7 @@ export const STR = {
   'File': ['ಕಡತ', 'फ़ाइल', 'ఫైల్', 'கோப்பு'],
   'Edit': ['ಸಂಪಾದನೆ', 'संपादन', 'సవరణ', 'திருத்து'],
   'View': ['ನೋಟ', 'दृश्य', 'వీక్షణ', 'காட்சி'],
-  'Plugins': ['ಪ್ಲಗಿನ್‌ಗಳು', 'प्लगइन', 'ప్లగిన్‌లు', 'செருகுநிரல்கள்'],
   'Help': ['ಸಹಾಯ', 'सहायता', 'సహాయం', 'உதவி'],
-  'Cowork': ['ಸಹಕಾರ', 'सहकार्य', 'సహకారం', 'கூட்டுப்பணி'],
   'Online': ['ಆನ್‌ಲೈನ್', 'ऑनलाइन', 'ఆన్‌లైన్', 'ஆன்லைன்'],
   'Offline — will sync when connected': [
     'ಆಫ್‌ಲೈನ್ — ಸಂಪರ್ಕ ಬಂದಾಗ ಸಿಂಕ್ ಆಗುತ್ತದೆ', 'ऑफ़लाइन — जुड़ने पर सिंक होगा',
@@ -105,22 +102,20 @@ export const STR = {
     'క్వాంటైజ్: vasu (½ బీట్)', 'குவாண்டைஸ்: vasu (½ பீட்)'],
   'Quantize: bindu (1 beat)': ['ಕ್ವಾಂಟೈಸ್: bindu (1 ಬೀಟ್)', 'क्वांटाइज़: bindu (1 बीट)',
     'క్వాంటైజ్: bindu (1 బీట్)', 'குவாண்டைஸ்: bindu (1 பீட்)'],
+  'Count-in: one cycle': ['ಎಣಿಕೆ: ಒಂದು ಆವರ್ತ', 'गिनती: एक आवर्तन', 'లెక్కింపు: ఒక ఆవర్తం', 'எண்ணிக்கை: ஒரு சுற்று'],
+  'Input delay: none': ['ಇನ್‌ಪುಟ್ ವಿಳಂಬ: ಇಲ್ಲ', 'इनपुट विलंब: नहीं', 'ఇన్‌పుట్ ఆలస్యం: లేదు', 'உள்ளீட்டு தாமதம்: இல்லை'],
+  'Input delay: 20 ms': ['ಇನ್‌ಪುಟ್ ವಿಳಂಬ: 20 ms', 'इनपुट विलंब: 20 ms', 'ఇన్‌పుట్ ఆలస్యం: 20 ms', 'உள்ளீட்டு தாமதம்: 20 ms'],
+  'Input delay: 50 ms (Bluetooth)': ['ಇನ್‌ಪುಟ್ ವಿಳಂಬ: 50 ms (Bluetooth)', 'इनपुट विलंब: 50 ms (Bluetooth)',
+    'ఇన్‌పుట్ ఆలస్యం: 50 ms (Bluetooth)', 'உள்ளீட்டு தாமதம்: 50 ms (Bluetooth)'],
   'Zoom In': ['ದೊಡ್ಡದು ಮಾಡಿ', 'बड़ा करें', 'పెద్దది చేయి', 'பெரிதாக்கு'],
   'Zoom Out': ['ಚಿಕ್ಕದು ಮಾಡಿ', 'छोटा करें', 'చిన్నది చేయి', 'சிறிதாக்கு'],
   'Reset Zoom': ['ಮೂಲ ಗಾತ್ರ', 'मूल आकार', 'అసలు పరిమాణం', 'இயல்பு அளவு'],
   'Toggle Light / Dark': ['ಬೆಳಕು / ಕತ್ತಲು', 'लाइट / डार्क', 'లైట్ / డార్క్', 'ஒளி / இருள்'],
   'Toggle Page View': ['ಪುಟ ನೋಟ ಬದಲಿಸಿ', 'पृष्ठ दृश्य बदलें', 'పేజీ వీక్షణ మార్చు', 'பக்கக் காட்சியை மாற்று'],
   'Toggle Row Marks': ['ಸಾಲು ಗುರುತು ಬದಲಿಸಿ', 'पंक्ति चिह्न बदलें', 'వరుస గుర్తులు మార్చు', 'வரி குறிகளை மாற்று'],
-  // Plugins: the instruments (INSTRUMENTS in config.js).
-  'Original': ['ಮೂಲ', 'मूल', 'అసలు', 'அசல்'],
-  'Grand piano (Yamaha)': ['ಗ್ರ್ಯಾಂಡ್ ಪಿಯಾನೋ (Yamaha)', 'ग्रैंड पियानो (Yamaha)', 'గ్రాండ్ పియానో (Yamaha)', 'கிராண்ட் பியானோ (Yamaha)'],
-  'Grand piano (Steinway)': ['ಗ್ರ್ಯಾಂಡ್ ಪಿಯಾನೋ (Steinway)', 'ग्रैंड पियानो (Steinway)', 'గ్రాండ్ పియానో (Steinway)', 'கிராண்ட் பியானோ (Steinway)'],
   'Notation Guide — what every symbol means': ['ಸಂಕೇತ ಮಾರ್ಗದರ್ಶಿ — ಪ್ರತಿ ಚಿಹ್ನೆಯ ಅರ್ಥ',
     'संकेत मार्गदर्शिका — हर चिह्न का अर्थ', 'సంకేత మార్గదర్శి — ప్రతి గుర్తు అర్థం',
     'குறியீட்டு வழிகாட்டி — ஒவ்வொரு குறியின் பொருள்'],
-  'MIDI Monitor — everything the keyboard sends': ['MIDI ಮಾನಿಟರ್ — ಕೀಬೋರ್ಡ್ ಕಳುಹಿಸುವ ಎಲ್ಲವೂ',
-    'MIDI मॉनिटर — कीबोर्ड जो कुछ भेजता है', 'MIDI మానిటర్ — కీబోర్డ్ పంపే ప్రతిదీ',
-    'MIDI மானிட்டர் — விசைப்பலகை அனுப்பும் அனைத்தும்'],
   'Check for updates…': ['ನವೀಕರಣಗಳಿಗಾಗಿ ಪರಿಶೀಲಿಸಿ…', 'अपडेट जाँचें…', 'నవీకరణల కోసం తనిఖీ చేయి…', 'புதுப்பிப்புகளைச் சரிபார்…'],
 };
 

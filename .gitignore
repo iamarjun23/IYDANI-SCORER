@@ -20,19 +20,6 @@
 !src/
 !src/**
 
-# Backend API
-!backend/
-!backend/**
-backend/node_modules/
-backend/dist/
-
-# Infrastructure as code
-!infra/
-!infra/**
-infra/**/.terraform/
-infra/**/*.tfstate
-infra/**/*.tfstate.*
-
 # Automated verification
 !tests/
 !tests/**

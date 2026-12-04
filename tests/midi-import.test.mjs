@@ -225,6 +225,48 @@ assert.equal(
   );
 }
 
+// ---------- fast pop stress: overlap, tempo map, human timing ----------
+{
+  const vlq = v => { const b = [v & 0x7f]; while ((v >>= 7)) b.unshift((v & 0x7f) | 0x80); return b; };
+  // events: [tick, bytes...]; one track, tpq 480.
+  const smf = evs => {
+    evs.sort((a, b) => a[0] - b[0]);
+    const body = []; let last = 0;
+    for (const [t, ...bytes] of evs) { body.push(...vlq(t - last), ...bytes); last = t; }
+    body.push(0, 0xff, 0x2f, 0);
+    const len = [24, 16, 8, 0].map(s => (body.length >> s) & 255);
+    return new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0,
+      0x4d, 0x54, 0x72, 0x6b, ...len, ...body]);
+  };
+  const tempo = (t, bpm) => { const us = Math.round(60e6 / bpm); return [t, 0xff, 0x51, 3, us >> 16 & 255, us >> 8 & 255, us & 255]; };
+
+  // Repeated pitch, each note overlapping the next by 40 ticks: on, on, off, off.
+  // The first note's off must not end the second note.
+  const ov = [];
+  for (let k = 0; k < 4; k++) ov.push([k * 480, 0x90, 64, 90], [k * 480 + 520, 0x80, 64, 0]);
+  const p = parseMidi(smf(ov));
+  assert.deepEqual(p.notes.map(n => n.end - n.start), [480, 480, 480, 520],
+    'overlapped repeats keep their lengths');
+  assert.ok(midiToScore(smf(ov)).notes.every(n => n.type === 'note'), 'and no rest appears between them');
+
+  // A slow 8-beat intro, then 64 beats at 128: the score takes 128, not 84.
+  const tm = [tempo(0, 84), tempo(8 * 480, 128)];
+  for (let k = 0; k < 72; k++) tm.push([k * 480, 0x90, 60 + (k % 5), 90], [k * 480 + 400, 0x80, 60 + (k % 5), 0]);
+  assert.equal(Math.round(parseMidi(smf(tm)).bpm), 128, 'the tempo the file spends longest at');
+
+  // A sixteenth-note line played by a human (±25 ticks, articulated at 85%)
+  // stays at its own tempo; timing noise must not double every value.
+  let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 50;
+  const hu = [tempo(0, 96)];
+  for (let k = 0; k < 256; k++) {
+    const on = Math.max(0, Math.round(k * 120 + rnd()));
+    hu.push([on, 0x90, 64 + (k % 3), 90], [on + Math.round(102 + rnd()), 0x80, 64 + (k % 3), 0]);
+  }
+  const human = midiToScore(smf(hu));
+  assert.equal(human.scale, 1, `humanised 96 bpm imported at scale ${human.scale}`);
+  assert.equal(human.bpm, 96);
+}
+
 // ---------- garbage in ----------
 
 assert.throws(() => parseMidi(new Uint8Array([1, 2, 3, 4])), /MThd/);

@@ -163,7 +163,7 @@ export function parseMidi(buffer) {
 
   const notes = [];
   const trackNames = new Map();
-  let bpm = null;
+  const tempos = [];
   let pos = 8 + headerLen;
   let track = 0;
 
@@ -181,6 +181,7 @@ export function parseMidi(buffer) {
     // One slot per channel/pitch. A second note-on for a pitch already sounding
     // closes the first, which is what every reader does with a stuck note.
     const open = new Map();
+    const stale = new Map();
 
     while (cur.i < end) {
       const dt = readVarLen(bytes, cur);
@@ -201,7 +202,7 @@ export function parseMidi(buffer) {
         const mlen = readVarLen(bytes, cur);
         if (metaType === 0x51 && mlen === 3) {
           const micros = (bytes[cur.i] << 16) | (bytes[cur.i + 1] << 8) | bytes[cur.i + 2];
-          if (micros > 0 && bpm == null) bpm = 60000000 / micros;
+          if (micros > 0) tempos.push({ tick, bpm: 60000000 / micros });
         } else if ((metaType === 0x03 || metaType === 0x04) && !trackNames.has(track)) {
           // 0x03 track name, 0x04 instrument name — a file that labels its parts
           // is telling the picker which one is the tune.
@@ -223,8 +224,14 @@ export function parseMidi(buffer) {
           // a note at all and which coveredTime() cannot ever close again.
           if (started != null && tick > started) {
             notes.push({ start: started, end: tick, midi, track, channel });
+            // The closed note's own note-off is still to come; without this it
+            // would end the NEW note early. Overlapping repeats are what a
+            // legato line of repeated pitches looks like in most pop files.
+            stale.set(key, (stale.get(key) || 0) + 1);
           }
           open.set(key, tick);
+        } else if (stale.get(key)) {
+          stale.set(key, stale.get(key) - 1);
         } else if (started != null) {
           if (tick > started) notes.push({ start: started, end: tick, midi, track, channel });
           open.delete(key);
@@ -246,7 +253,25 @@ export function parseMidi(buffer) {
   }
 
   notes.sort((a, b) => a.start - b.start || b.midi - a.midi);
-  return { notes, tpq, bpm, trackNames };
+  return { notes, tpq, bpm: mainTempo(tempos, notes), trackNames };
+}
+
+// A score carries one tempo, so a file that changes tempo gets the one it
+// spends the most TIME at (in ticks, over the span the notes cover) — not the
+// first, which is often a slow intro or a placeholder the sequencer wrote.
+function mainTempo(tempos, notes) {
+  if (!tempos.length) return null;
+  tempos.sort((a, b) => a.tick - b.tick);
+  const end = notes.reduce((m, n) => Math.max(m, n.end), 0);
+  const held = new Map();
+  tempos.forEach((t, i) => {
+    const to = Math.max(end, t.tick + 1);
+    const span = Math.min(tempos[i + 1]?.tick ?? to, to) - t.tick;
+    if (span > 0) held.set(t.bpm, (held.get(t.bpm) || 0) + span);
+  });
+  let best = tempos[0].bpm;
+  for (const [bpm, span] of held) if (span > (held.get(best) || 0)) best = bpm;
+  return best;
 }
 
 // ---------- melody extraction ----------
@@ -416,20 +441,34 @@ export function pickScale(line, tpq, sourceBpm) {
   if (!line.length) return 1;
   let best = 1;
   let bestScore = -Infinity;
+  // Judge each note by the span lineToScore() will actually WRITE — up to the
+  // next attack when it fills more than half the gap — not by its raw length.
+  // A played note's length is articulation and wanders by ±20% of a sixteenth;
+  // scored raw, that noise decided the scale, and a humanised 96 bpm pop line
+  // imported at 192 with every value doubled while the same line quantised
+  // imported at 96.
+  const spans = line.map((n, k) => {
+    const held = n.end - n.start;
+    const ioi = line[k + 1] ? line[k + 1].start - n.start : Infinity;
+    return held * 2 > ioi ? ioi : held;
+  });
   for (const scale of SCALES) {
     const bpm = (sourceBpm || BPM) * scale;
     if (bpm < MIN_BPM || bpm > MAX_BPM) continue;
     let score = 0;
-    for (const n of line) {
-      const units = ((n.end - n.start) / tpq) * scale * UNITS;
+    for (const [k, n] of line.entries()) {
+      const units = (spans[k] / tpq) * scale * UNITS;
       if (units < MIN_UNITS * 0.75 || units > MAX_UNITS) { score -= 1; continue; }
       const g = glyphForUnits(units);
       // Reward a duration that lands on a writable value; a 3% window is well
       // inside what a human performance wanders by.
       score += Math.abs(Math.log(g.units / units)) < 0.03 ? 1 : 0.25;
     }
-    // Break ties toward leaving the tempo alone.
-    score += scale === 1 ? 0.5 : 0;
+    // Leaving the tempo alone has to be beaten by a clear margin (5% of the
+    // notes), not by timing noise. A file that genuinely needs rescaling — a
+    // run of 64ths, a part in double-whole notes — loses -1 on nearly every
+    // note at scale 1 and clears this easily.
+    score += scale === 1 ? 0.5 + 0.05 * line.length : 0;
     if (score > bestScore) { bestScore = score; best = scale; }
   }
   return best;
@@ -483,7 +522,14 @@ function lineToScore(line, { tpq, sourceBpm, saMidi, scale, grid = 1 }) {
     // the gate gone an evenly-pulsed staccato line (Winter's opening is one)
     // lands exactly on it, and `>=` welded every note to the next, turning a
     // pulse into a legato drone.
-    const span = room == null ? held : (held * 2 > room ? room : Math.min(held, room));
+    //
+    // Judged on the GLYPH the note would be written as, not on its raw length:
+    // a 7-unit note before a 15-unit gap is under half and kept, but it is
+    // written as an 8-unit bindu, which IS over half — so exporting the score
+    // and importing it again absorbed the rest, and the file did not round-trip
+    // through our own importer.
+    const asWritten = glyphForUnits(held, room ?? Infinity).units;
+    const span = room == null ? held : (asWritten * 2 > room ? room : Math.min(held, room));
     // `room` is also a CAP, not just a target: a glyph that overruns the next
     // attack drags every note after it off the grid. See glyphForUnits().
     out.push(noteFor(n.midi + shift, span, saMidi, room ?? Infinity));

@@ -100,6 +100,13 @@ export const state = {
   // Record quantize, in timing units: 1 danta (off), 2 praya, 4 vasu, 8 bindu.
   // What a played note's start and end are rounded to — see snap() in score.js.
   quantize: 1,
+  // The player's input delay in ms, taken off every recorded key — Logic's
+  // Recording Delay. See keyAt() in score.js.
+  inputLatency: 0,
+  // One cycle of clicks before recording opens (a preference), and whether
+  // that count is running right now (transient). See startMetronome().
+  countIn: false,
+  countingIn: false,
 
   // the score itself
   notes: [],
@@ -135,9 +142,6 @@ export const state = {
   bpm: 60,
   metroOn: false,
   metroSound: 0,
-  // Which recordings the notes are played on — an INSTRUMENTS id (config.js).
-  // A preference, in settings.js, which sets it from DEFAULT_INSTRUMENT.
-  instrument: 'steinway',
 
   // Who fills the silence left in a box. 'auto' derives pad rests at render
   // time; 'metro' records real rests from metronome ticks instead and leaves
@@ -193,11 +197,6 @@ export const state = {
   // history
   hist: [],
   future: [],
-
-  // cowork
-  cwRole: 'teacher',
-  // The lesson being played, or null — see lesson.js.
-  lesson: null,
 };
 
 // Open documents shown as tabs. Each entry stores a slice of the state.
