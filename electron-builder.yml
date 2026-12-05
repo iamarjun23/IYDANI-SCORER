@@ -53,6 +53,9 @@ portable:
 # runs after Control-click → Open, or after `xattr -cr` on the .app. See the
 # CLAUDE.md note on this file for what's needed to remove that warning.
 mac:
+  # Minimum macOS 12 (Monterey): Electron 44+ requires macOS 13, so package.json
+  # pins electron to ~43.x. Do not bump past 43 without dropping macOS 12.
+  minimumSystemVersion: "12.0"
   # Both chips: arm64 for Apple Silicon, x64 for Intel Macs.
   target:
     - target: dmg
