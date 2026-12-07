@@ -1171,9 +1171,12 @@ export const MENUS = {
     ['Toggle Row Marks', 'gutter', ''],
   ],
   Help: [
+    ['How to use — step by step', 'howto', ''],
     ['Notation Guide — what every symbol means', 'legend', ''],
     ['Check for updates…', 'checkUpdates', ''],
     [`About ${APP_TITLE}`, 'about', ''],
+    ['Record my activity (for testers)', 'activityToggle', ''],
+    ['Open activity log folder…', 'activityFolder', ''],
     ['—'],
     ['Q W E R T Y U  →  taara  S R G M P D N', 'noop', ''],
     ['A S D F G H J  →  madhya  S R G M P D N', 'noop', ''],

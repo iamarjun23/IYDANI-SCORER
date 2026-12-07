@@ -226,8 +226,47 @@ check('a row holds BOXES_PER_ROW divisions and then wraps', () => {
   // used to draw as one row of narrow boxes and is now three rows of four.
   const score = Array.from({ length: 12 }, () => note('Maguru'));
   const rows = scoreRows(score, []);
-  assert.equal(rows.length, 12 / BOXES_PER_ROW);
+  // ...plus one row of empty divisions: a full last row still opens the next.
+  assert.equal(rows.length, 12 / BOXES_PER_ROW + 1);
   for (const r of rows) assert.equal(r.boxes.length, BOXES_PER_ROW);
+});
+
+check('New row adds an empty row below without breaking the music', () => {
+  const six = Array.from({ length: 6 }, () => note('bindu'));
+  const before = scoreRows(six, []);
+  state.extraRows = 1;
+  try {
+    const after = scoreRows(six, []);
+    assert.equal(after.length, before.length + 1);
+    // The music's row is exactly what it was: same divisions, nothing cut.
+    assert.equal(JSON.stringify(after[0].boxes.map(b => b.entries.length)),
+      JSON.stringify(before[0].boxes.map(b => b.entries.length)));
+    assert.ok(after[1].boxes.length > 0 && after[1].boxes.every(b => !b.entries.length));
+    assert.ok(!after[1].brk);
+    state.extraRows = 3;
+    assert.equal(scoreRows(six, []).length, before.length + 3, 'each one adds a row');
+  } finally { state.extraRows = 0; }
+  assert.equal(scoreRows(six, []).length, before.length);
+});
+
+check('a full last row opens an empty row below it; a part-full one does not', () => {
+  const empty = r => r.boxes.every(b => !b.entries.length);
+  const full = scoreRows(Array.from({ length: BOXES_PER_ROW }, () => note('Maguru')), []);
+  assert.equal(full.length, 2);
+  assert.ok(!empty(full[0]) && empty(full[1]));
+  // It is marked spare, so print leaves it out; a real row is not.
+  assert.ok(full[1].spare && !full[0].spare);
+  // The new row's divisions continue the clock, so a drop there lands after the music.
+  assert.equal(full[1].boxes[0].at, BOXES_PER_ROW * 32);
+  const part = scoreRows(Array.from({ length: BOXES_PER_ROW - 1 }, () => note('Maguru')), []);
+  assert.equal(part.length, 1);
+  assert.equal(part[0].boxes.length, BOXES_PER_ROW);
+  // Four divisions in use but the last one a beat short: no new row yet.
+  const short = scoreRows(Array.from({ length: 4 * BOXES_PER_ROW - 1 }, () => note('bindu')), []);
+  assert.equal(short.length, 1);
+  assert.equal(scoreRows(Array.from({ length: 4 * BOXES_PER_ROW }, () => note('bindu')), []).length, 2);
+  // A fresh score is still exactly one empty row.
+  assert.equal(scoreRows([], []).length, 1);
 });
 
 // The grid is a maximum, not a promise: a division holding more glyphs than a

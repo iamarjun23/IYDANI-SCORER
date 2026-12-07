@@ -209,17 +209,87 @@ function bodyHtml() {
     </section>`;
 }
 
-let built = false;
+// "How to use" — every way to write and edit, in the order a new player meets
+// them. Words only: the symbols themselves are the Notation Guide's job. Keep
+// it to what the editor does TODAY; a step that is not true is worse than none.
+const K = k => '<kbd>' + k + '</kbd>';
+function howtoHtml() {
+  const sec = (title, items, wide = false) => '<section' + (wide ? ' class="wide"' : '') + '><h4>' + title + '</h4><ul>'
+    + items.map(i => '<li>' + i + '</li>').join('') + '</ul></section>';
+  return [
+    sec('1 · Type notes on the keyboard', [
+      'Three letter rows, one per sthayi: ' + K('Q') + '–' + K('U') + ' taara, ' + K('A') + '–' + K('J') + ' madhya, ' + K('Z') + '–' + K('M') + ' mandra. Across a row: S R G M P D N.',
+      'A plain key writes the svara the scale has. ' + K('⇧') + ' + key writes the other form (the other goli). Sa and Pa have only one.',
+      'Pick the symbol first in Notes on the left (Bindu, Vasu…). How a held key is valued is set in Edit ▸ Value from….',
+      K('Backspace') + ' deletes the last symbol. ' + K('Ctrl') + '+' + K('Z') + ' / ' + K('Ctrl') + '+' + K('Y') + ' undo / redo — a phrase played in one go is one undo.',
+      K(',') + ' / ' + K('.') + ' change the octave shown on the piano. Help ▸ the key lines list the whole map.',
+    ]),
+    sec('2 · Drag and drop notes', [
+      'Press a symbol in Notes and drag it onto the staff. The HEIGHT picks the svara: a ghost note shows its name and you hear each svara as you pass it.',
+      'Where you let go picks the place: on the left half of a note it goes before it, on the right half after it. Everything after moves along.',
+      'Hold ' + K('⇧') + ' as you let go to write the other goli.',
+      'Drag a note already on the staff to move it — sideways to a new place, up or down to a new svara. It keeps its own goli (hollow stays hollow, filled stays filled); hold ⇧ to flip it.',
+      'Let go off the sheet, or press ' + K('Esc') + ', to cancel.',
+      'When the music fills the last row, an empty row opens below it, ready for the next note. That empty row is not printed. For an empty row sooner, press New row in Layout.',
+    ]),
+    sec('3 · Rests', [
+      'Click a rest in Rests to add it at the end, or drag it onto the staff to put it anywhere.',
+      'A division that is not full is filled with rests for you.',
+    ]),
+    sec('4 · Change one note — the Section panel', [
+      'Click a note: the panel on the right shows its division as a piano roll.',
+      'Drag a block\'s right edge to change how long it plays. Drag the block sideways to change the silence before it, up or down to change the svara.',
+      'Under the roll: the symbol, the chukki (• — half as long again), the notehead, and delete.',
+      'With the roll focused: ' + K('←') + ' ' + K('→') + ' a danta earlier/later, ' + K('↑') + ' ' + K('↓') + ' one svara, ' + K('⇧') + '+' + K('↑') + '/' + K('↓') + ' one sthayi, ' + K('Del') + ' delete.',
+      'On the sheet, ' + K('Alt') + '+' + K('↑') + '/' + K('↓') + ' moves the selected note one svara.',
+    ]),
+    sec('5 · Repeats', [
+      'Click ×2, ×3 or ×4 in Repeats, then click the note the loop starts on and the note it ends on.',
+      'Drag a repeat mark to move it; drag it off the sheet to remove it. Click it and press ' + K('Del') + ' to delete it.',
+    ]),
+    sec('6 · Line breaks', [
+      'Click Break in Layout, then click a division: it and everything after it start a new row.',
+      'New row in Layout: click it to turn it on. Then a left-click on the sheet adds an empty row of staff below the music and a right-click removes one; your rows are not changed. Right-click the New row button, or press ' + K('Esc') + ', to turn it off.',
+      'Delete row in Layout: click it, then click a row on the sheet — the row and its notes go, and the music after moves up. It stays selected until you click it again or press ' + K('Esc') + '. ' + K('Ctrl') + '+' + K('Z') + ' brings a row back.',
+      'The break you worked on last shows a ↵ badge: ' + K('←') + '/' + K('→') + ' nudge it, drag the badge to move it, click the badge to remove it.',
+    ]),
+    sec('7 · Play and record', [
+      K('Space') + ' plays or stops. Click a division, ' + K('⇧') + '+click another, then ' + K('⇧') + '+' + K('Space') + ' plays only that part.',
+      'The metronome button counts the tala. With it on, what you play is timed against its clicks and the rests are written for you.',
+      'Edit ▸ Quantize snaps what you play to a grid (praya, vasu or bindu) — change it afterwards and the take is re-snapped.',
+      'Edit ▸ Count-in gives one cycle of clicks before recording; Edit ▸ Input delay corrects a slow (e.g. Bluetooth) keyboard.',
+      'A MIDI keyboard plugged in by USB is found by itself — see the MIDI button at the bottom.',
+    ], true),
+    sec('8 · Files', [
+      K('Ctrl') + '+' + K('N') + ' new, ' + K('Ctrl') + '+' + K('O') + ' open a varase, ' + K('Ctrl') + '+' + K('S') + ' save (.json).',
+      'File ▸ Export PDF, SVG, MP3 or MIDI, or Print.',
+      K('Ctrl') + '+' + K('+') + ' / ' + K('Ctrl') + '+' + K('−') + ' zoom, ' + K('Ctrl') + '+' + K('0') + ' back to 100%.',
+    ]),
+    sec('9 · Learn the symbols', [
+      'Help ▸ Notation Guide shows every symbol, rest, notehead and repeat mark and what it is worth.',
+      'Svara names on the toolbar writes each note\'s name on the sheet.',
+    ]),
+  ].join('');
+}
 
-export function openLegend() {
+let builtKind = null;
+const TITLES_OF = { legend: 'Notation Legend', howto: 'How to use' };
+
+export function openLegend(kind = 'legend') {
   const overlay = document.getElementById('legendOverlay');
   if (!overlay) return;
-  if (!built) {
-    document.getElementById('legendBody').innerHTML = bodyHtml();
-    built = true;
+  const body = document.getElementById('legendBody');
+  if (builtKind !== kind) {
+    body.innerHTML = kind === 'howto' ? howtoHtml() : bodyHtml();
+    body.scrollTop = 0;
+    builtKind = kind;
   }
+  const head = overlay.querySelector('.lgd-head b');
+  if (head) head.textContent = TITLES_OF[kind];
+  overlay.querySelector('.lgd')?.setAttribute('aria-label', TITLES_OF[kind]);
   overlay.hidden = false;
 }
+
 
 export function closeLegend() {
   const overlay = document.getElementById('legendOverlay');

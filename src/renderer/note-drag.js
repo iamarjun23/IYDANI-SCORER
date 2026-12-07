@@ -14,7 +14,7 @@
 import { state } from './state.js';
 import {
   VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, SOUND, REST_MAP,
-  SVARAS, SCRIPTS, TONE_LETTER, MA_INDEX, NOTE_GEOM, semiOf, hasVariant,
+  SVARAS, SCRIPTS, TONE_LETTER, MA_INDEX, NOTE_GEOM, semiOf, hasVariant, isFilled,
 } from './config.js';
 import {
   scoreRows, unitAtX, noteY, noteGlyph, restMark, ledgerLines, stemTip, stemPointsDown,
@@ -43,12 +43,17 @@ export function pitchAtY(y) {
   return { svi: SVARA_RUNG.indexOf(rung), oct };
 }
 
-// The scale's notehead, or the other one with ⇧ — keyboard.js's rule.
-function headFor(svi, shift) {
-  const scaleFilled = !!SVARAS[svi].filled;
-  const filled = shift ? !scaleFilled : scaleFilled;
+// The goli a drop writes, or the other one with ⇧ — keyboard.js's rule. From
+// the palette it starts from the scale's goli; a note already on the staff
+// keeps its OWN, or moving a hollow Ri would land it filled and sound a
+// different note. Sa and Pa have no variant, so they always come out hollow.
+export function headFor(svi, shift, src = null) {
+  const base = src ? isFilled(src.svaraIndex, src.head) : !!SVARAS[svi].filled;
+  const filled = shift ? !base : base;
   return filled && hasVariant(svi) ? 'f' : 'o';
 }
+
+const dragSrc = d => (d.from != null ? state.notes[d.from] : null);
 
 function rowGeometry() {
   const rows = scoreRows();
@@ -103,8 +108,8 @@ function glyphSVG(t, e) {
   const ink = 'var(--accent, #1f6feb)';
   if (drag.rest) return restMark(GW / 2, drag.rest, ink);
   const { svi, oct } = t.pitch;
-  const head = headFor(svi, e.shiftKey);
-  const src = drag.from != null ? state.notes[drag.from] : null;
+  const src = dragSrc(drag);
+  const head = headFor(svi, e.shiftKey, src);
   const sym = NOTE_GEOM[src ? src.sym : drag.sym] ? (src ? src.sym : drag.sym) : 'bindu';
   const variant = head === 'f';
   const isM2 = variant && svi === MA_INDEX;
@@ -132,7 +137,7 @@ function show(e, t) {
     + ` overflow="visible">${glyphSVG(t, e)}</svg>`;
   if (drag.rest) { nm.textContent = ''; return; }
   const { svi, oct } = t.pitch;
-  const head = headFor(svi, e.shiftKey);
+  const head = headFor(svi, e.shiftKey, dragSrc(drag));
   nm.style.left = `${(GW / 2) * k + 10}px`;
   nm.style.top = `${(noteY(svi, oct) - t.best.vy) / t.best.ky - 22}px`;
   nm.textContent = `${STHAYI[oct + 1]} ${SCRIPTS.en[svi]} (${TONE_LETTER[semiOf(svi, head)]})`;
@@ -185,7 +190,7 @@ function end(e) {
     return;
   }
   const { svi, oct } = t.pitch;
-  const head = headFor(svi, e.shiftKey);
+  const head = headFor(svi, e.shiftKey, dragSrc(d));
   if (d.from != null) { placeAt({ svaraIndex: svi, oct, head }, t.unit, d.from); return; }
   const sd = SOUND[d.sym] || SOUND.bindu;
   placeAt({

@@ -1441,6 +1441,19 @@
       pointer-events: none
     }
 
+    body.delrow-mode .srow {
+      cursor: pointer
+    }
+
+    body.newrow-mode #score {
+      cursor: copy
+    }
+
+    body.delrow-mode .srow:hover {
+      outline: 2px solid #b8442b;
+      outline-offset: 2px
+    }
+
     body.break-mode .boxhit {
       pointer-events: all;
       cursor: cell
@@ -3639,6 +3652,27 @@
       max-width: 68ch
     }
 
+    .lgd-body ul {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--ink-2)
+    }
+
+    .lgd-body li {
+      margin: 0 0 6px
+    }
+
+    .lgd-body kbd {
+      font: 600 11px/1 inherit;
+      padding: 2px 5px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--chrome-2);
+      color: var(--ink)
+    }
+
     .lgd-row {
       display: flex;
       align-items: center;
@@ -3763,7 +3797,8 @@
       .tools,
       .dock,
       .kbmap,
-      .pgend {
+      .pgend,
+      .srow.spare {
         display: none !important
       }
 

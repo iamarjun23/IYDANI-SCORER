@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { setupAutoUpdater } = require('./updater');
+const activity = require('./activity-log');
 
 const isDev = !app.isPackaged;
 
@@ -32,8 +33,8 @@ for (const level of ['log', 'info', 'warn', 'error']) {
     logLine('main', level, args.map((a) => (a instanceof Error ? a.stack : typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
   };
 }
-process.on('uncaughtException', (err) => logLine('main', 'crash', err?.stack || String(err)));
-process.on('unhandledRejection', (err) => logLine('main', 'rejection', err?.stack || String(err)));
+process.on('uncaughtException', (err) => { logLine('main', 'crash', err?.stack || String(err)); activity.recordError('main crash', err); });
+process.on('unhandledRejection', (err) => { logLine('main', 'rejection', err?.stack || String(err)); activity.recordError('main rejection', err); });
 logLine('main', 'info', `start ${app.getVersion()} electron ${process.versions.electron} ${process.platform}`);
 
 // Note samples are served over their own scheme instead of being read with
@@ -176,6 +177,7 @@ function createWindow() {
   }
 
 
+  activity.installActivityLog(win);
   setupAutoUpdater(win);
 }
 
@@ -244,6 +246,7 @@ if (!app.requestSingleInstanceLock()) {
     registerSampleProtocol();
     applyCsp();
     applyPermissions();
+    activity.registerActivityIpc();
     // PDF export IS the print layout: the same page the Print command sends to a
     // printer, written to a file. Chromium lays it out, so there is no second
     // drawing of the sheet to keep in step with the first.
@@ -257,6 +260,7 @@ if (!app.requestSingleInstanceLock()) {
       fs.writeFileSync(filePath, await e.sender.printToPDF({
         pageSize: 'A4', printBackground: true, margins: { marginType: 'none' },
       }));
+      activity.recordSavedFile(filePath, 'pdf');
       return path.basename(filePath);
     });
 
@@ -265,6 +269,7 @@ if (!app.requestSingleInstanceLock()) {
     // and nothing else — the renderer has no use for where on disk it went.
     session.defaultSession.on('will-download', (_event, item, contents) => {
       item.once('done', (_e, result) => {
+        if (result === 'completed') activity.recordSavedFile(item.getSavePath(), 'download');
         if (result === 'completed' && !contents.isDestroyed()) {
           contents.send('file:saved', path.basename(item.getSavePath()));
         }

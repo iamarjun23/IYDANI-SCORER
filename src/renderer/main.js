@@ -32,6 +32,7 @@ import { loadSamples } from './audio.js';
 import { wireTimeSigDialog } from './timesig-ui.js';
 import { shortcutLabel } from './platform.js';
 import { installMidiUI } from './midi-input.js';
+import { installActivity } from './activity.js';
 
 
 // Toolbar tooltips are typed once in index.html as "New (Ctrl+N)" and read
@@ -264,6 +265,7 @@ function init() {
   initUpdater();
   initNetworkIndicator();
   initFileLoader();
+  installActivity();
   initTitleEditor();
 }
 

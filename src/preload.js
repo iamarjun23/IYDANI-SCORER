@@ -8,7 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('hamsleka', {
   platform: process.platform,
   versions: {
-    app: '0.22.9',
+    app: '0.22.10',
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     node: process.versions.node,
@@ -23,6 +23,15 @@ contextBridge.exposeInMainWorld('hamsleka', {
     const subscription = (_event, name) => callback(name);
     ipcRenderer.on('file:saved', subscription);
     return () => ipcRenderer.removeListener('file:saved', subscription);
+  },
+
+  // Tester activity log (src/activity-log.js). Events go one way, in batches;
+  // the main process drops them unless the tester agreed to be recorded.
+  activity: {
+    log: (events) => ipcRenderer.send('activity:log', events),
+    isOn: () => ipcRenderer.invoke('activity:status'),
+    setOn: (on) => ipcRenderer.invoke('activity:set', !!on),
+    openFolder: () => ipcRenderer.invoke('activity:open-folder'),
   },
 
   updater: {

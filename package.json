@@ -1,7 +1,7 @@
 {
   "name": "iydani-scorer",
   "productName": "IYDANI",
-  "version": "0.22.9",
+  "version": "0.22.10",
   "description": "IYDANI SCORER — Write - N - Read - N - Play. Desktop DNG notation editor.",
   "main": "src/main.js",
   "author": {
@@ -19,7 +19,7 @@
     "release": "node tools/release.mjs",
     "dist:mac": "electron-builder --mac --publish never",
     "check": "node tools/check-imports.mjs",
-    "test": "node --test \"tests/*.test.mjs\"",
+    "test": "node tools/journal.mjs test",
     "verify": "npm run check && node tools/version.mjs --check && npm test",
     "preversion": "node tools/version.mjs --pre",
     "version": "node tools/version.mjs",

@@ -5,8 +5,8 @@ import { state } from './state.js';
 import {
   SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP,
 } from './config.js';
-import { repeatGlyphSVG } from './notation.js';
-import { addRest } from './score.js';
+import { repeatGlyphSVG, render } from './notation.js';
+import { addRest, deleteRow } from './score.js';
 import { setBreakTool, isBreakTool } from './breaks.js';
 import { setRepeatTool, repeatToolState } from './repeats.js';
 
@@ -51,6 +51,18 @@ function breakGlyph() {
   return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${C}"
     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M20 5v6a3 3 0 0 1-3 3H5"/><path d="M9 10l-4 4 4 4"/></svg>`;
+}
+
+// New row: a staff line with a plus under it.
+function newRowGlyph() {
+  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round"><path d="M3 6h18"/><path d="M12 11v10M7 16h10"/></svg>`;
+}
+
+// Delete row: a staff line struck through.
+function delRowGlyph() {
+  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round"><path d="M3 12h18"/><path d="M8 7l8 10M16 7l-8 10"/></svg>`;
 }
 
 // The tone legend printed at the top right of the sheet: the twelve tones in
@@ -172,6 +184,14 @@ export function buildPalettes() {
     `<div class="glyph" data-tool="break" title="Break — click a division on the sheet to move it, and everything after it, down to a new row. The break you worked on last is marked on the staff: nudge it with ←/→, drag its ↵ badge to move it, click that badge to remove it.">
       <span class="art">${breakGlyph()}</span>
       <span class="nm" data-i18n="Break">Break</span>
+    </div>
+    <div class="glyph" data-tool="newrow" title="New row — click to turn on, then left-click the sheet to add an empty row, right-click the sheet to remove one. Right-click this button (or Esc) to turn it off.">
+      <span class="art">${newRowGlyph()}</span>
+      <span class="nm" data-i18n="New row">New row</span>
+    </div>
+    <div class="glyph" data-tool="delrow" title="Delete row — click this, then click a row on the sheet to delete it and its notes; the music after moves up. Stays on until you click it again (or Esc).">
+      <span class="art">${delRowGlyph()}</span>
+      <span class="nm" data-i18n="Delete row">Delete row</span>
     </div>`;
 
   // -------- listeners --------
@@ -179,16 +199,59 @@ export function buildPalettes() {
   document.getElementById('layoutGrid').addEventListener('click', e => {
     const el = e.target.closest('.glyph');
     if (!el) return;
-    const on = !isBreakTool();
-    setBreakTool(on);
-    setSelected('#layoutGrid', g => on && g === el);
+    const t = el.dataset.tool;
+    if (t === 'newrow') return setSheetTool('newrow', true);   // off is a right-click
+    if (t === 'delrow') return setSheetTool('delrow', state.tool !== 'delrow');
+    setBreakTool(!isBreakTool());
+    syncLayout();
+  });
+  // Right-click on New row puts it away.
+  document.getElementById('layoutGrid').addEventListener('contextmenu', e => {
+    if (!e.target.closest('.glyph[data-tool="newrow"]')) return;
+    e.preventDefault();
+    setSheetTool('newrow', false);
   });
 
-  // Anything that disarms the tool elsewhere (Escape, another surface) has to
-  // clear the sidebar selection too, or the palette lies about the mode.
-  document.addEventListener('tool:changed', () => {
-    setSelected('#layoutGrid', g => isBreakTool() && g.dataset.tool === 'break');
+  // New row and Delete row are sheet tools, armed until put away (Esc too):
+  //   New row     left-click the sheet adds an empty row, right-click removes one
+  //   Delete row  a click on a row deletes it (score.js deleteRow)
+  // Capture phase, so the click is the tool's and the note inspector keeps out.
+  const setSheetTool = (name, on) => {
+    const was = state.tool;
+    if (on) setBreakTool(false);   // one tool owns the staff at a time
+    state.tool = on ? name : (was === name ? null : was);
+    document.dispatchEvent(new CustomEvent('tool:changed', { detail: state.tool }));
+  };
+  const addRows = d => {
+    state.extraRows = Math.max(0, (state.extraRows || 0) + d);
+    render();
+  };
+  const score = document.getElementById('score');
+  score.addEventListener('click', e => {
+    if (state.tool === 'newrow') { e.stopPropagation(); addRows(1); return; }
+    if (state.tool !== 'delrow') return;
+    const row = e.target.closest('.srow[data-row]');
+    if (!row) return;
+    e.stopPropagation();
+    deleteRow(Number(row.dataset.row));
+  }, true);
+  score.addEventListener('contextmenu', e => {
+    if (state.tool !== 'newrow') return;
+    e.preventDefault();
+    addRows(-1);
   });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && /^(newrow|delrow)$/.test(state.tool)) setSheetTool(state.tool, false);
+  });
+
+  // Each Layout button lights while its tool is armed; the body class gives the
+  // sheet its cursor. Escape disarms Break elsewhere, so this re-syncs on it.
+  const syncLayout = () => {
+    setSelected('#layoutGrid', g => (g.dataset.tool === 'break' ? isBreakTool() : state.tool === g.dataset.tool));
+    document.body.classList.toggle('delrow-mode', state.tool === 'delrow');
+    document.body.classList.toggle('newrow-mode', state.tool === 'newrow');
+  };
+  document.addEventListener('tool:changed', syncLayout);
 
   document.getElementById('soundGrid').addEventListener('click', e => {
     const el = e.target.closest('.glyph');

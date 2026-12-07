@@ -616,11 +616,37 @@ export function scoreRows(notes = state.notes, bars = state.bars,
   // Only as many as the row has room for: after a dense division there may be
   // room for none, and an empty division pushed onto a row of its own would be
   // a page of blank staff nobody asked for.
-  while (row.boxes.length < perRow
-         && row.width + gridBox <= maxW + 0.001) {
-    place({ entries: [], content: 0, width: gridBox, at: boxStart });
-    boxStart += cap;
+  let padded = 0;
+  const pad = () => {
+    while (row.boxes.length < perRow
+           && row.width + gridBox <= maxW + 0.001) {
+      place({ entries: [], content: 0, width: gridBox, at: boxStart });
+      boxStart += cap;
+      padded++;
+    }
+  };
+  const openRow = () => {
+    rows.push(row);
+    row = { index: rows.length, boxes: [], width: 0, bars: [], brk: false, brkOrd: null };
+    pad();
+  };
+  pad();
+  // A last row the MUSIC has filled still opens the next one: without it, a
+  // row completed by drag and drop left nothing below to drop the next note
+  // onto. Only when the music reaches its end — a last division still padded
+  // with rests has room in it, and the next row comes when that is used.
+  const lastBox = boxes[boxes.length - 1];
+  const lastEntry = lastBox?.entries[lastBox.entries.length - 1];
+  const musicToEnd = !!lastEntry && lastEntry.index != null && !lastBox.gapN;
+  if (!padded && musicToEnd) {
+    openRow();
+    // Somewhere to write, not part of the music: print leaves it out, so a
+    // finished sheet does not end on a blank staff (or spill onto a page of one).
+    row.spare = true;
   }
+  // The sidebar's New row: an extra empty row below, staff to write on. Not a
+  // break — the music and its rows are untouched, it is only more staff.
+  for (let n = 0; n < (state.extraRows || 0); n++) openRow();
   rows.push(row);
 
   // A split that straddles a row break has no partner glyph to arc to, so each
@@ -1723,7 +1749,7 @@ function buildRowMarkup(rows, i) {
   const next = rows[i + 1];
   const mark = next && next.brk
     ? breakMark(next.brkOrd, yMin, next.brkOrd === state.lastBreak) : '';
-  return `<div class="srow" data-row="${i}">${rowGutter(i + 1, yMin)}${mark}`
+  return `<div class="srow${row.spare ? ' spare' : ''}" data-row="${i}">${rowGutter(i + 1, yMin)}${mark}`
     + `${repeatBadges(row, yMin)}`
     + `${rowSVG(row, state.hlIndex, state.hlAt)}</div>`;
 }

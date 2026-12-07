@@ -74,3 +74,10 @@ Desktop.ini
 
 .claude/settings.local.json
 .claude/hooks/
+
+# Project journal: tracked, except the generated state page and testers' private activity logs
+!journal/
+!journal/**
+journal/STATE.md
+journal/testers/
+journal/sessions/

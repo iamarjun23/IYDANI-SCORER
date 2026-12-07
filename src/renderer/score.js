@@ -10,7 +10,7 @@ import {
 } from './config.js';
 import { pushHist, updateUndoButtons } from './history.js';
 import { pluck, freqOf } from './audio.js';
-import { render, renderSoon, padRests, glyphFor } from './notation.js';
+import { render, renderSoon, padRests, glyphFor, scoreRows } from './notation.js';
 import { newBarId, repeatPairs } from './repeat-model.js';
 import { boxUnits } from './timesig.js';
 
@@ -471,6 +471,41 @@ export function placeAt(item, unit, from = null) {
   notes.splice(idx, 0, put);
   pushHist();
   state.notes.splice(0, state.notes.length, ...notes);
+  state.preset = null;
+  render();
+  return true;
+}
+
+// Delete row i of the sheet (Layout ▸ Delete row): every note and rest that
+// STARTS on it goes, and the music after closes up — repeat marks and breaks
+// after it move up with it. An empty row left by New row just takes one away.
+// ponytail: a note tied over the row's end goes whole, and a repeat pair cut in
+// half leaves an inert brace; trim/merge them if that turns out to matter.
+export function deleteRow(i) {
+  const row = scoreRows()[i];
+  if (!row || !row.boxes.length) return false;
+  const first = row.boxes[0], last = row.boxes[row.boxes.length - 1];
+  const from = first.at, to = last.at + boxUnits();
+  let u = 0, removed = 0;
+  const keep = [];
+  for (const n of state.notes) {
+    const len = unitsOfNote(n);
+    if (u >= from && u < to) removed += len; else keep.push(n);
+    u += len;
+  }
+  if (!removed) {
+    if (!state.extraRows) return false;
+    state.extraRows--;
+    render();
+    return true;
+  }
+  pushHist();
+  state.notes.splice(0, state.notes.length, ...keep);
+  state.bars = (state.bars || []).filter(b => b.unit < from || b.unit >= to)
+    .map(b => (b.unit >= to ? { ...b, unit: b.unit - removed } : b));
+  const gone = last.ord - first.ord + 1;
+  state.breaks = (state.breaks || []).filter(o => o < first.ord || o > last.ord)
+    .map(o => (o > last.ord ? o - gone : o));
   state.preset = null;
   render();
   return true;

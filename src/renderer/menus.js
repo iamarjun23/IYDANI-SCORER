@@ -24,6 +24,7 @@ import { l10n } from './i18n.js';
 import { openTimeSigPicker } from './timesig-ui.js';
 import { currentTala } from './timesig.js';
 import { setSetting } from './settings.js';
+import { activityOn, setActivityOn, openActivityFolder } from './activity.js';
 
 function updateZoomContainerSize() {
   const sheetwrap = document.getElementById('sheetwrap');
@@ -95,6 +96,7 @@ const CHECKED = {
   ...Object.fromEntries([1, 2, 4, 8].map(q => [`q:${q}`, () => state.quantize === q])),
   ...Object.fromEntries(INPUT_DELAYS.map(ms => [`lat:${ms}`, () => state.inputLatency === ms])),
   countIn: () => state.countIn,
+  activityToggle: activityOn,
 };
 
 function menuHtml(name) {
@@ -121,8 +123,11 @@ function doAct(a) {
     case 'exportMidi': exportMIDI(); break;
     case 'print':      window.print(); break;
     case 'legend':     openLegend(); break;
+    case 'howto':      openLegend('howto'); break;
     case 'about':      openAbout(); break;
     case 'checkUpdates': checkForUpdates(); break;
+    case 'activityToggle': setActivityOn(!activityOn()); break;
+    case 'activityFolder': openActivityFolder(); break;
     case 'undo':       undo(); break;
     case 'redo':       redo(); break;
     case 'clearAll':   clearAll(); break;
