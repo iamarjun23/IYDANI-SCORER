@@ -62,6 +62,11 @@ export function safeScore(d) {
     const dur = Number(n.dur);
     n.dur = num(n.dur) && dur > 0 ? Math.min(dur, MAX_NOTE_BEATS) : 1;
   }
+  for (const n of d.notes) {
+    if (n.slur === undefined) continue;
+    const k = Math.round(Number(n.slur));
+    if (k >= 1 && k <= 64) n.slur = k; else delete n.slur;
+  }
   d.bars = (Array.isArray(d.bars) ? d.bars : [])
     .filter(b => b && typeof b === 'object' && num(b.unit) && Number(b.unit) >= 0);
   for (const b of d.bars) {
@@ -70,6 +75,27 @@ export function safeScore(d) {
     }
   }
   d.breaks = (Array.isArray(d.breaks) ? d.breaks : []).filter(num);
+  // Free text boxes: somebody else's text, capped and typed before it is used.
+  d.texts = (Array.isArray(d.texts) ? d.texts : []).slice(0, 200)
+    .filter(t => t && typeof t === 'object' && num(t.x) && num(t.y) && typeof t.text === 'string')
+    .map(t => ({ x: Number(t.x), y: Number(t.y), text: t.text.slice(0, 500), size: [0, 1, 2].includes(t.size) ? t.size : 1 }));
+  // Takes per box: { [boxStart]: { takes: [[note…]…], pick } }, bounded like notes.
+  const takes = {};
+  if (d.boxTakes && typeof d.boxTakes === 'object' && !Array.isArray(d.boxTakes)) {
+    for (const [k, v] of Object.entries(d.boxTakes).slice(0, 500)) {
+      if (!/^\d+$/.test(k) || !v || !Array.isArray(v.takes)) continue;
+      const list = v.takes.slice(0, 20).filter(Array.isArray)
+        .map(t => safeScore({ notes: t.slice(0, 256) }).notes);
+      if (!list.length) continue;
+      const pick = Number.isInteger(v.pick) && v.pick >= -1 && v.pick < list.length ? v.pick : -1;
+      const span = Number.isInteger(v.span) && v.span >= 1 && v.span <= 256 ? v.span : 1;
+      takes[k] = { takes: list, pick, orig: !!v.orig, span };
+    }
+  }
+  d.boxTakes = takes;
+  d.raga = Array.isArray(d.raga) && d.raga.length === 7
+    ? d.raga.map((f, i) => (i === 0 || i === 4 ? false : !!f)) : null;
+  d.tonesOff = Array.isArray(d.tonesOff) && d.tonesOff.length === 12 ? d.tonesOff.map(Boolean) : null;
   const bpm = Number(d.bpm);
   d.bpm = num(d.bpm) && bpm > 0 ? Math.round(Math.min(MAX_BPM, Math.max(MIN_BPM, bpm))) : BPM;
   return d;
@@ -179,9 +205,25 @@ export const SVARA_TONES = [
 export function isFilled(svaraIndex, head) {
   if (head === 'f') return true;
   if (head === 'o') return false;
-  const sv = SVARAS[svaraIndex];
-  return !!(sv && sv.filled);
+  return scaleFilled(svaraIndex);
 }
+
+// THE SHEET'S RAGA: which form of R G M D N the sheet uses, as 7 filled flags
+// by svaraIndex (Sa and Pa always false), or null for the base reading in
+// SVARAS. It is what a plain key or a plain drop writes and what `head: 'auto'`
+// means. state.raga holds it; render() hands it here (useRaga), so every path
+// that changes it — the legend picker, undo, a tab, a file — is synced by the
+// render that follows.
+let ragaFilled = null;
+export const useRaga = r => { ragaFilled = r; };
+export const scaleFilled = svi => (ragaFilled ? !!ragaFilled[svi] : !!SVARAS[svi]?.filled);
+export const RAGAS = {
+  Mayamalavagowla: [0, 1, 0, 0, 0, 1, 0],
+  Shankarabharana: [0, 0, 0, 0, 0, 0, 0],
+  Kalyani:         [0, 0, 0, 1, 0, 0, 0],
+  Kharaharapriya:  [0, 0, 1, 0, 0, 0, 1],
+  Todi:            [0, 1, 1, 0, 0, 1, 1],
+};
 
 // Whether this svara HAS a second form at all. Sa and Pa do not, so a gesture
 // that flips the notehead is a no-op on them rather than writing a filled goli
@@ -779,7 +821,7 @@ export const HEAD_GAP_BOT = px(10);             // .sheet-head margin-bottom
 
 // table.tones — the twelve-tone legend at the head's right.
 export const TONE_ROW_H = px(22);               // td height (letters)
-export const TONE_MK_H = px(23);                // .mk height (noteheads)
+export const TONE_MK_H = px(22);                // .mk height (noteheads) — equal to the letters, so the rule meets the middle line
 
 // .sheet-meta — Title / K.S. over Tempo / T.S.
 export const META_TOP = px(34);                 // margin-top
@@ -825,11 +867,12 @@ export const GUTTER_MARK_X = -9.45;   // key's centre    · 0.18cm left of the S
 export const GUTTER_NUM_BOX = 26.25;  // 0.5cm — the box the number is centred in
 export const GUTTER_TRI_W = 14.5;     // taara/mandra triangle
 
-// How far past the outer staff lines the two triangles sit, to their CENTRE,
-// and how far the madhya square is nudged along the staff from the magic line
-// (negative = toward taara, since y grows downward).
-export const GUTTER_OUT = 4;
-export const GUTTER_MID_OFFSET = -4;
+// The key is an even stack centred on the staff, with the row number level with
+// the square. Not on the magic line: that sits 2 spaces below the top line and 1
+// above the bottom, so marks tied to it came out lopsided. The step is centre to
+// centre, so the 12.5-unit triangles just clear the outer lines.
+export const GUTTER_MID_Y = (TOPY + BOTY) / 2;   // 79
+export const GUTTER_STEP = 29;
 
 // ---------- Note glyph geometry ----------
 
@@ -1117,6 +1160,15 @@ export const STAFF = {
 // The input-delay choices in the Edit menu, in ms: none, a wired keyboard's
 // USB lag, a Bluetooth link. One list for the menu, the check marks and the
 // settings validator.
+// Record quantize grids, in timing units — one per symbol, danta (off) to Maguru.
+export const QUANTIZE_GRIDS = [1, 2, 4, 8, 16, 32];
+// Logic's Q-Strength, in %: how far a note moves toward its grid line.
+export const QUANTIZE_STRENGTHS = [100, 75, 50, 25];
+// Logic's Q-Range, in dantas: 0 quantizes every note; positive moves only the
+// notes FARTHER than that from the grid (tight ones keep their feel); negative
+// moves only the notes WITHIN it.
+export const QUANTIZE_RANGES = [0, 0.5, 1, -0.5, -1];
+
 export const INPUT_DELAYS = [0, 20, 50];
 
 export const MENUS = {
@@ -1154,6 +1206,19 @@ export const MENUS = {
     ['Quantize: praya (¼ beat)', 'q:2', ''],
     ['Quantize: vasu (½ beat)', 'q:4', ''],
     ['Quantize: bindu (1 beat)', 'q:8', ''],
+    ['Quantize: guru (2 beats)', 'q:16', ''],
+    ['Quantize: Maguru (4 beats)', 'q:32', ''],
+    ['—'],
+    ['Strength: 100% (onto the grid)', 'qs:100', ''],
+    ['Strength: 75%', 'qs:75', ''],
+    ['Strength: 50%', 'qs:50', ''],
+    ['Strength: 25%', 'qs:25', ''],
+    ['—'],
+    ['Range: every note', 'qr:0', ''],
+    ['Range: only notes off by more than ½ danta', 'qr:0.5', ''],
+    ['Range: only notes off by more than 1 danta', 'qr:1', ''],
+    ['Range: only notes within ½ danta', 'qr:-0.5', ''],
+    ['Range: only notes within 1 danta', 'qr:-1', ''],
     ['—'],
     // Recording: a count before it opens, and the keyboard's own delay.
     ['Count-in: one cycle', 'countIn', ''],

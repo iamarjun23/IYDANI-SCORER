@@ -51,7 +51,7 @@ import {
   REPEAT_DOT_R, REPEAT_DOT_DX, REPEAT_DOT_GAP2, REPEAT_DOT_GAP,
   REPEAT_W, REPEAT_PAIR_SPAN,
   DOT_MULT, DOTTABLE, DOT_R, DOT_GAP, DOT_ROOM,
-  MA_INDEX, M2_TRI_W, M2_TRI_H, TONE_LETTER, semiOf,
+  MA_INDEX, M2_TRI_W, M2_TRI_H, TONE_LETTER, semiOf, useRaga,
   NOTE_SCALE, NOTE_GEOM, GOLI_R, STEM_LEN, NOTE_INK_W, BAR_W, BAR_H,
   VW, LPAD, RPAD, BX0, USABLE_W, TOPY, GTOP, MAGY, BOTY, STEP,
   SVARA_RUNG, RUNGS_PER_OCTAVE,
@@ -61,7 +61,7 @@ import {
   GLYPH_W, GLYPH_W_OF, BOX_PAD, GLYPH_GAP, toCM,
   JOIN_GAP, JOIN_BOW, JOIN_BOW_MIN, JOIN_BOW_MAX, JOIN_INK_W,
   GUTTER_NUM_X, GUTTER_MARK_X, GUTTER_NUM_BOX, GUTTER_TRI_W,
-  GUTTER_OUT, GUTTER_MID_OFFSET,
+  GUTTER_MID_Y, GUTTER_STEP,
   toMM, PAGE_H_MM, PAGE_FIRST_Y, PAGE_NEXT_Y, PAGE_BOT_LIMIT, PAGE_GAP_MM, ROW_GAP_MM,
 } from './config.js';
 import {
@@ -418,6 +418,22 @@ function timeCells(b, width, cap) {
 // Pack notes into boxes, pad each box, then flow boxes into rows.
 // Every entry carries its x (px, relative to LPAD) and `index` — its position
 // in state.notes, or null when it is a derived pad rest.
+// CONNECT (tie / slur): `note.slur = k` arcs this note to the k-th note after
+// it, rests skipped. The end note, or -1 when there is none any more.
+export function slurEnd(notes, i) {
+  let k = notes[i]?.slur;
+  if (!(k > 0)) return -1;
+  for (let j = i + 1; j < notes.length; j++) if (notes[j].type === 'note' && --k === 0) return j;
+  return -1;
+}
+// A TIE: arced to the very next symbol, a note of the same pitch. It plays as
+// one held note; any other arc is a slur, drawn only.
+export const isTie = (notes, i) => {
+  const a = notes[i], b = notes[i + 1];
+  return a?.slur === 1 && b?.type === 'note' && a.type === 'note' && a.oct === b.oct
+    && semiOf(a.svaraIndex, a.head) === semiOf(b.svaraIndex, b.head);
+};
+
 export function scoreRows(notes = state.notes, bars = state.bars,
   breaks = state.breaks) {
   // A mark carries an id so the sheet can point at one of them — to select it,
@@ -513,6 +529,13 @@ export function scoreRows(notes = state.notes, bars = state.bars,
     boxStart += cap;
   };
 
+  // Tie chains: the head's one attack rings for the whole chain.
+  const tiedIn = notes.map((_, i) => i > 0 && isTie(notes, i - 1));
+  const chain = notes.map(n => n.dur);
+  // (A note marked `tie` in a reopened file is the rest of a split note: same chain.)
+  for (let i = notes.length - 2; i >= 0; i--) {
+    if (isTie(notes, i) || (notes[i + 1].tie && notes[i + 1].type === 'note')) chain[i] = Number(notes[i].dur) + Number(chain[i + 1]);
+  }
   notes.forEach((note, index) => {
     let left = unitsOf(note);
     // A symbol that overruns the room left is split at the box line: it fills
@@ -527,20 +550,21 @@ export function scoreRows(notes = state.notes, bars = state.bars,
       // An authored rest that overruns the box splits by the same metric rule
       // as the derived fill, so a rest never straddles a stronger division
       // wherever it came from. Notes keep the chukki-aware greedy walk.
-      const parts = note.type === 'rest'
-        ? alignedSteps(take, box.used, SOUND_UNITS).map(sym => ({ sym, dot: false }))
-        : splitGlyphs(take);
+      // A dotted rest that fits whole stays ONE rest carrying its chukki.
+      const parts = note.type !== 'rest' ? splitGlyphs(take)
+        : note.dot && first && take === left ? [{ sym: REST_MAP[note.sym], dot: true }]
+          : alignedSteps(take, box.used, SOUND_UNITS).map(sym => ({ sym, dot: false }));
       for (const p of parts) {
         const sd = SOUND[p.sym];
         const dur = sd.dur * (p.dot ? DOT_MULT : 1);
         const piece = note.type === 'rest'
-          ? { ...note, sym: REST_OF[p.sym] || note.sym, dur }
+          ? { ...note, sym: REST_OF[p.sym] || note.sym, dot: p.dot, dur }
           : { ...note, sym: p.sym, dot: p.dot, dur, deco: sd.deco };
-        if (!first) piece.tie = true;
+        if (!first || tiedIn[index]) piece.tie = true;
         // What the note is worth before it was cut up, so the one attack a
         // joined note gets can ring for its whole length instead of decaying
         // at the box line.
-        piece.full = note.dur;
+        piece.full = chain[index];
         const units = Math.round(dur * TIME_UNITS_PER_BEAT);
         box.entries.push({ note: piece, index, tie: !first, at: boxStart + off, units });
         off += units;
@@ -658,6 +682,15 @@ export function scoreRows(notes = state.notes, bars = state.bars,
   rows.forEach((r, i) => {
     const next = rows[i + 1] && firstEntry(rows[i + 1]);
     r.tieOut = !!(next && next.tie && next.note.type === 'note');
+  });
+  // Connect arcs: each row lists the ones it draws, an end off-row as null.
+  const rowOf = i => rows.findIndex(r => r.boxes.some(b => b.entries.some(e => e.index === i)));
+  rows.forEach(r => { r.slurs = []; });
+  notes.forEach((n, a) => {
+    const b = slurEnd(notes, a);
+    if (b < 0) return;
+    const ra = rowOf(a), rb = rowOf(b);
+    for (let k = ra; k >= 0 && k <= rb; k++) rows[k].slurs.push({ a: k === ra ? a : null, b: k === rb ? b : null });
   });
 
   // --- 3. take up the slack ---
@@ -1112,7 +1145,7 @@ export function rowExtent(row) {
 // config.js, read off reference/DNG-STUDIO-REFERENCE.pdf) fixes all of that at
 // once, and it follows the score into print, SVG and PDF because those go
 // through this same function.
-export function restMark(x, restName, ink = STAFF.noteInk) {
+export function restMark(x, restName, ink = STAFF.noteInk, dot = false) {
   const sym = REST_MAP[restName];
   if (!sym) return '';
   const inkW = NOTE_INK_W.toFixed(3);
@@ -1151,6 +1184,11 @@ export function restMark(x, restName, ink = STAFF.noteInk) {
            + ` x2="${(x + REST_BAR_W / 2).toFixed(2)}" y2="${by.toFixed(2)}"`
            + ` stroke="${ink}" stroke-width="${inkW}"/>`;
     }
+  }
+  // The chukki: a dot just right of the mark, at its middle, as on a note.
+  if (dot) {
+    const right = sym === 'Maguru' ? REST_RING_R : sym === 'guru' ? REST_HALF_RX / 2 : REST_SPIKE_W / 2;
+    out += `<circle cx="${(x + right + 3 + REST_DOT_R).toFixed(2)}" cy="${REST_MID}" r="${REST_DOT_R}" fill="${ink}"/>`;
   }
   return `<g>${out}</g>`;
 }
@@ -1400,6 +1438,17 @@ function rowSVG(row, hl, at, interactive = true) {
     }
   });
 
+  // Connect arcs, on the side of the note they start from, clear of both ends.
+  (row.slurs || []).forEach(({ a, b }) => {
+    const ea = a == null ? null : entries.filter(e => e.index === a).pop();
+    const eb = b == null ? null : entries.find(e => e.index === b);
+    const ends = [ea, eb].filter(isNote);
+    if (!ends.length) return;
+    const ys = ends.map(joinY);
+    const y = ys[0] < MAGY ? Math.min(...ys) : Math.max(...ys);
+    s += arc(ea ? glyphX(ea) : LPAD, eb ? glyphX(eb) : RX, y);
+  });
+
   const head = entries[0];
   const tail = entries[entries.length - 1];
   if (head && head.tie && isNote(head) && !isHeld(head)) s += drawStub(head, LPAD);
@@ -1457,7 +1506,7 @@ function rowSVG(row, hl, at, interactive = true) {
     if (n.type === 'rest') {
       // Rests are drawn markup now, so the playback lift rides the same
       // data-active wrapper the notes use rather than a class of its own.
-      s += `<g ${glyphAttrs(e)}${active ? ' data-active="1"' : ''}>${restMark(x, n.sym, ink)}</g>`;
+      s += `<g ${glyphAttrs(e)}${active ? ' data-active="1"' : ''}>${restMark(x, n.sym, ink, !!n.dot)}</g>`;
       return;
     }
 
@@ -1542,7 +1591,7 @@ function rowSVG(row, hl, at, interactive = true) {
 }
 
 // The row gutter — number plus the sthayi key (taara above the staff, madhya
-// on it, mandra below). Each mark is placed by the staff line it names, in the
+// on it, mandra below), an even stack centred on the staff, placed in the
 // row SVG's own cm scale, because a row is only as tall as what it holds: a row
 // carrying mandra notes grows downward, and anything centred on the row box
 // would drift off the staff it is supposed to be labelling.
@@ -1608,11 +1657,11 @@ function rowGutter(n, yMin) {
   const numL = cm(GUTTER_NUM_X - GUTTER_NUM_BOX / 2);
   const markL = cm(GUTTER_MARK_X - GUTTER_TRI_W / 2);
   const markW = cm(GUTTER_TRI_W);
-  return `<span class="num" style="top:${at(MAGY)};left:${numL};width:${cm(GUTTER_NUM_BOX)};`
+  return `<span class="num" style="top:${at(GUTTER_MID_Y)};left:${numL};width:${cm(GUTTER_NUM_BOX)};`
     + `height:${cm(GUTTER_NUM_BOX)};margin-top:${cm(-GUTTER_NUM_BOX / 2)}"><b>${n}</b></span>`
-    + `<i class="sth up" style="top:${at(TOPY - GUTTER_OUT)};left:${markL};width:${markW}"></i>`
-    + `<i class="sth mid" style="top:${at(MAGY + GUTTER_MID_OFFSET)};left:${markL};width:${markW}"></i>`
-    + `<i class="sth dn" style="top:${at(BOTY + GUTTER_OUT)};left:${markL};width:${markW}"></i>`;
+    + `<i class="sth up" style="top:${at(GUTTER_MID_Y - GUTTER_STEP)};left:${markL};width:${markW}"></i>`
+    + `<i class="sth mid" style="top:${at(GUTTER_MID_Y)};left:${markL};width:${markW}"></i>`
+    + `<i class="sth dn" style="top:${at(GUTTER_MID_Y + GUTTER_STEP)};left:${markL};width:${markW}"></i>`;
 }
 
 // Where every row sits on the A4 page: which page, how far down it, and how
@@ -1671,7 +1720,9 @@ export function render() {
   if (state.lastBreak != null && !(state.breaks || []).includes(state.lastBreak)) {
     state.lastBreak = null;
   }
-  const rows = scoreRows();
+  useRaga(state.raga || null);
+  // Recording into a box: draw the pass inside it (score.js recordingView).
+  const rows = scoreRows(state.recView?.() || state.notes);
   let ghosted = state.lastBreak == null;
   // Page view lays the rows out as A4 pages; off, the sheet is one continuous
   // strip with no page number, because it is not a page.

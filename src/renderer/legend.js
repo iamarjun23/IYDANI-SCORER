@@ -52,7 +52,7 @@ const G_TOP = GOLI + STEM_LEN + 6;
 const G_BOT = GOLI + 6;
 const G_HALF = 15;
 
-function glyphTile(sound, opts = {}) {
+export function glyphTile(sound, opts = {}) {
   const { filled = false, dot = false, triangle = false } = opts;
   const w = G_HALF * 2 + (dot ? 10 : 0);
   const body = noteGlyph(0, 0, sound, filled, 1, dot, null, triangle);
@@ -221,14 +221,15 @@ function howtoHtml() {
       'Three letter rows, one per sthayi: ' + K('Q') + '–' + K('U') + ' taara, ' + K('A') + '–' + K('J') + ' madhya, ' + K('Z') + '–' + K('M') + ' mandra. Across a row: S R G M P D N.',
       'A plain key writes the svara the scale has. ' + K('⇧') + ' + key writes the other form (the other goli). Sa and Pa have only one.',
       'Pick the symbol first in Notes on the left (Bindu, Vasu…). How a held key is valued is set in Edit ▸ Value from….',
-      K('Backspace') + ' deletes the last symbol. ' + K('Ctrl') + '+' + K('Z') + ' / ' + K('Ctrl') + '+' + K('Y') + ' undo / redo — a phrase played in one go is one undo.',
+      K('Backspace') + ' deletes the last symbol; ' + K('Del') + ' deletes the note or rest you clicked. ' + K('Ctrl') + '+' + K('Z') + ' / ' + K('Ctrl') + '+' + K('Y') + ' undo / redo — a phrase played in one go is one undo.',
       K(',') + ' / ' + K('.') + ' change the octave shown on the piano. Help ▸ the key lines list the whole map.',
     ]),
     sec('2 · Drag and drop notes', [
-      'Press a symbol in Notes and drag it onto the staff. The HEIGHT picks the svara: a ghost note shows its name and you hear each svara as you pass it.',
-      'Where you let go picks the place: on the left half of a note it goes before it, on the right half after it. Everything after moves along.',
-      'Hold ' + K('⇧') + ' as you let go to write the other goli.',
-      'Drag a note already on the staff to move it — sideways to a new place, up or down to a new svara. It keeps its own goli (hollow stays hollow, filled stays filled); hold ⇧ to flip it.',
+      'Press a symbol in Notes and drag it onto the staff. Each symbol is there twice: hollow goli on the left, filled on the right — drag the one you want. The HEIGHT picks the svara: a ghost note shows its name and you hear each svara as you pass it.',
+      'Where you let go picks the place: on the left half of a note it goes before it, on the right half after it; on a rest it takes the rest\'s place. The notes after it in that section slide into its silence; the other sections never move. If it does not fit there, it fills the silence just before; a section with no silence left says it is full.',
+      'Hold ' + K('⇧') + ' as you let go to write the other goli. Sa and Pa have only one.',
+      'Chukki (end of Notes): drag it onto a note or a rest to make it half as long again; drag it onto it again to take it off. Danta takes none, and a full section has no room for it.',
+      'Drag a note already on the staff to move it — sideways to a new place, up or down to a new svara. It leaves a rest where it was, and keeps its own goli (hollow stays hollow, filled stays filled); hold ⇧ to flip it.',
       'Let go off the sheet, or press ' + K('Esc') + ', to cancel.',
       'When the music fills the last row, an empty row opens below it, ready for the next note. That empty row is not printed. For an empty row sooner, press New row in Layout.',
     ]),
@@ -240,7 +241,9 @@ function howtoHtml() {
       'Click a note: the panel on the right shows its division as a piano roll.',
       'Drag a block\'s right edge to change how long it plays. Drag the block sideways to change the silence before it, up or down to change the svara.',
       'Under the roll: the symbol, the chukki (• — half as long again), the notehead, and delete.',
-      'With the roll focused: ' + K('←') + ' ' + K('→') + ' a danta earlier/later, ' + K('↑') + ' ' + K('↓') + ' one svara, ' + K('⇧') + '+' + K('↑') + '/' + K('↓') + ' one sthayi, ' + K('Del') + ' delete.',
+      'With a section open and no note selected (click the section, or empty space in the roll), the arrows go to another box: ' + K('←') + ' ' + K('→') + ' the previous / next, ' + K('↑') + ' ' + K('↓') + ' the one above / below. Nothing in the score changes.',
+      K('Ctrl') + '+' + K('C') + ' copies the note or rest you clicked; click another note and ' + K('Ctrl') + '+' + K('V') + ' pastes it right after (again and again, in order). With no note selected, ' + K('Ctrl') + '+' + K('C') + ' copies the whole section, and ' + K('Ctrl') + '+' + K('V') + ' in another section pastes it after that one. Click an EMPTY section (a new row, say) and ' + K('Ctrl') + '+' + K('V') + ' pastes the note or section INTO it. The same works inside the section editor: click a block, then Ctrl+C / Ctrl+V or its Copy / Paste buttons.',
+      'With a note selected and the roll focused: ' + K('←') + ' ' + K('→') + ' a danta earlier/later, ' + K('↑') + ' ' + K('↓') + ' one svara, ' + K('⇧') + '+' + K('↑') + '/' + K('↓') + ' one sthayi, ' + K('Del') + ' delete.',
       'On the sheet, ' + K('Alt') + '+' + K('↑') + '/' + K('↓') + ' moves the selected note one svara.',
     ]),
     sec('5 · Repeats', [
@@ -252,11 +255,17 @@ function howtoHtml() {
       'New row in Layout: click it to turn it on. Then a left-click on the sheet adds an empty row of staff below the music and a right-click removes one; your rows are not changed. Right-click the New row button, or press ' + K('Esc') + ', to turn it off.',
       'Delete row in Layout: click it, then click a row on the sheet — the row and its notes go, and the music after moves up. It stays selected until you click it again or press ' + K('Esc') + '. ' + K('Ctrl') + '+' + K('Z') + ' brings a row back.',
       'The break you worked on last shows a ↵ badge: ' + K('←') + '/' + K('→') + ' nudge it, drag the badge to move it, click the badge to remove it.',
+      'Connect in Layout: click it, then drag from one note to another. The same note twice is a TIE — it plays as one held note; two different notes get a SLUR, drawn only. Drag between the same two again to take the arc off; deleting either note removes it too. ' + K('Esc') + ' turns it off.',
+      'Text in Layout: click it, then click anywhere on the page and type — English, Kannada, or both. Drag a text to move it, double-click to edit, right-click for the next size, select it and press ' + K('Del') + ' to remove it.',
+      'The tone table at the top right: double-click a tone to switch it off — its letter stays, the notehead box under it empties — and double-click again to switch it back on. Only the tone you click changes. Where only one of r/R, g/G, m/M, d/D, n/N is on, a plain key or a plain drop writes that one (' + K('⇧') + ' still writes the other). Notes already written keep their sound.',
     ]),
     sec('7 · Play and record', [
       K('Space') + ' plays or stops. Click a division, ' + K('⇧') + '+click another, then ' + K('⇧') + '+' + K('Space') + ' plays only that part.',
       'The metronome button counts the tala. With it on, what you play is timed against its clicks and the rests are written for you.',
-      'Edit ▸ Quantize snaps what you play to a grid (praya, vasu or bindu) — change it afterwards and the take is re-snapped.',
+      'Edit ▸ Quantize snaps what you play to a grid (praya, vasu, bindu, guru or Maguru) — change it afterwards and the take is re-snapped.',
+      'One box only: open it in the section panel and pick from its Quantize… menu. "off" puts that box back as you played it.',
+      'Record as in Logic: press the red ● in the transport bar (between Stop and the metronome). It records from the box open in the section panel — or, with none open, from after the music — for as long as you play, across as many boxes as it takes. While you play, a red line shows where the recording is now (the sheet scrolls along with it) and a red counter beside ● counts the metronome beats recorded; the notes appear where they were recorded when you stop. Press ● again, or ■ Stop, to finish. As a Logic region ends at the bar line, the take runs to the end of the box you stopped in: the silence after your last note becomes rests out to that box line.',
+      'Every recording is kept as a take of the box it started in; the section panel’s Takes row lists them (Before is what those boxes held). Click one to put it on the sheet, × deletes one, Keep only this forgets the rest. The section panel has its own ● Rec too.',
       'Edit ▸ Count-in gives one cycle of clicks before recording; Edit ▸ Input delay corrects a slow (e.g. Bluetooth) keyboard.',
       'A MIDI keyboard plugged in by USB is found by itself — see the MIDI button at the bottom.',
     ], true),

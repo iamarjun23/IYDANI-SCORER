@@ -97,9 +97,12 @@ export const state = {
   // was tapped. startHoldPromotion() in score.js is the one place all three
   // differ.
   holdWrites: 'time',   // 'time' | 'fixed' | 'palette'
-  // Record quantize, in timing units: 1 danta (off), 2 praya, 4 vasu, 8 bindu.
+  // Record quantize, in timing units: 1 danta (off) … 32 Maguru (QUANTIZE_GRIDS).
   // What a played note's start and end are rounded to — see snap() in score.js.
   quantize: 1,
+  // Logic's Q-Strength (%) and Q-Range (dantas) — see qMove() in score.js.
+  qStrength: 100,
+  qRange: 0,
   // The player's input delay in ms, taken off every recorded key — Logic's
   // Recording Delay. See keyAt() in score.js.
   inputLatency: 0,
@@ -214,5 +217,9 @@ export function snapshot() {
     // The metre decides how big a division is, so changing it re-lays the
     // whole score — undo has to be able to put it back.
     tala: state.tala,
+    raga: state.raga || null,
+    tonesOff: state.tonesOff || null,
+    texts: state.texts || [],
+    boxTakes: state.boxTakes || {},
   });
 }

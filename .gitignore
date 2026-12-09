@@ -20,14 +20,17 @@
 !src/
 !src/**
 
-# Automated verification
-!tests/
-!tests/**
+# Only the tools the commit hook, `npm version`, `npm run release` and CI use.
+# tests/, journal/ and the other tools stay local.
 !tools/
-!tools/**
+tools/*
+!tools/version.mjs
+!tools/release.mjs
+!tools/check-imports.mjs
 
 # Files inside otherwise-allowed directories that are not required
 src/renderer/symbols/README.txt
+src/renderer/brand/README.txt
 
 # Never commit secrets or local configuration
 .env
@@ -74,10 +77,3 @@ Desktop.ini
 
 .claude/settings.local.json
 .claude/hooks/
-
-# Project journal: tracked, except the generated state page and testers' private activity logs
-!journal/
-!journal/**
-journal/STATE.md
-journal/testers/
-journal/sessions/

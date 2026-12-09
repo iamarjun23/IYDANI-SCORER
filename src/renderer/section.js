@@ -65,11 +65,16 @@ import {
   MA_INDEX, SOUND, DOT_MULT, DOTTABLE, SVARA_TONES, TONE_LETTER,
   isFilled, hasVariant,
 } from './config.js';
-import { isGroupStart } from './timesig.js';
+import { isGroupStart, boxUnits } from './timesig.js';
 import {
   setNoteDuration, setNoteHead, setNotePitch, moveNote, nudgeNote, nudgeRoom,
-  removeNote,
+  copyItem, copySection, paste,
+  removeNote, quantizeRange,
+  beginBoxTake, boxTakeOn, pickTake, dropTake, recordingAt, recordedBeats,
 } from './score.js';
+import { startMetronome, stopMetronome } from './metronome.js';
+import { scoreRows, render, unitPos } from './notation.js';
+import { VW, LPAD } from './config.js';
 
 // Every length is a whole number of dantas, so it is spelled as a fraction
 // rather than printed as 0.375.
@@ -428,9 +433,112 @@ function barHTML(p) {
     + '</div>';
 }
 
+// One-time quantize of this division alone (score.js quantizeRange()). The
+// pick is applied and the menu falls back to its label: it is an action, not
+// a setting, so each division keeps whatever grid it was last given.
+const QUANT_PICKS = [[1, 'off — as played'], [2, 'praya ¼'], [4, 'vasu ½'], [8, 'bindu 1'], [16, 'guru 2'], [32, 'Maguru 4']];
+// It uses Edit ▸ Strength and Range, as Logic's region quantize uses the
+// region's Q-Strength and Q-Range; the label shows them when not the default.
+const qExtras = () => (state.qStrength === 100 ? '' : ' · ' + state.qStrength + '%')
+  + (!state.qRange ? '' : ' · ' + (state.qRange > 0 ? '>' : '≤') + Math.abs(state.qRange) + ' danta');
+const quantHTML = played => '<select class="sec-quant" data-act="quant"'
+  + (played ? ' title="Snap where the notes played in this box start to a grid (lengths stay as played). Strength and Range: Edit menu."'
+    : ' disabled title="Nothing played into this box to quantize"')
+  + '><option value="">Quantize…' + qExtras() + '</option>'
+  + QUANT_PICKS.map(([q, l]) => `<option value="${q}">${l}</option>`).join('') + '</select>';
+
 const stepHTML = (act, at, label, title) =>
   `<button type="button" class="sec-step" data-act="${act}" title="${title}"`
   + (at == null ? ' disabled' : ` data-at="${at}"`) + `>${label}</button>`;
+
+// RECORD FROM THIS BOX (score.js beginBoxTake): the metronome counts in, the
+// beats are counted while you play, and on Stop what you played appears in
+// place across as many boxes as it takes.
+// Every pass is kept; the list under the header picks which one is on the sheet.
+export const recHTML = () => '<button type="button" class="sec-step sec-rec' + (boxTakeOn() ? ' on' : '')
+  + '" data-act="rec" title="Record from this box, as long as you play: the beats are counted while you play and the notes appear here when you stop. Press again (or Stop) to finish.">'
+  + (boxTakeOn() ? '■ Stop' : '● Rec') + '</button>';
+function takesHTML(at) {
+  const tk = state.boxTakes?.[at];
+  if (!tk) return '<div class="sec-takes">' + recHTML() + '</div>';
+  const name = i => (tk.orig ? (i ? 'Take ' + i : 'Before') : 'Take ' + (i + 1));
+  return '<div class="sec-takes">' + recHTML() + '<span>Takes</span>'
+    + tk.takes.map((_, i) => '<span class="sec-tk"><button type="button" data-take="' + i + '"'
+      + (i === tk.pick ? ' class="on"' : '') + ' title="Put this take on the sheet">' + name(i) + '</button>'
+      + '<button type="button" data-drop="' + i + '" title="Delete this take">×</button></span>').join('')
+    + (tk.pick >= 0 ? '<button type="button" data-keep="' + tk.pick + '" title="Keep the take on the sheet and forget the others">Keep only this</button>' : '')
+    + '</div>';
+}
+let recFill = null;
+export function recordBox(at) {
+  if (boxTakeOn()) { stopMetronome(); return; }
+  if (state.metroOn) stopMetronome();
+  beginBoxTake(at);   // first: the fill switch below renders, and must see a take
+  recFill = state.fill;
+  if (state.fill !== 'metro') document.querySelector('#fillModes [data-fill="metro"]')?.click();
+  startMetronome();
+  render();           // the button now says Stop
+  requestAnimationFrame(drawRecLine);
+}
+
+// THE PLAYHEAD while recording, as Logic draws it: a red line on the staff at
+// recordingAt(), moved every frame, the sheet scrolled along to keep it in
+// view. Display only, and gone the moment the take stops. Beside ● the count
+// of metronome beats recorded so far.
+let recLine = null, recRows = null, recRow = -1, recGrow = null;
+function drawRecLine() {
+  const count = document.getElementById('recCount');
+  if (!boxTakeOn()) { recLine?.remove(); recLine = null; recRow = -1; recGrow = null; if (count) count.hidden = true; return; }
+  requestAnimationFrame(drawRecLine);
+  if (count) { count.hidden = false; count.textContent = recordedBeats(); }
+  recRows ||= scoreRows(state.recView?.() || state.notes);
+  const at = recordingAt();
+  const p = unitPos(recRows, at);
+  const svg = p && document.querySelector('#score .srow[data-row="' + p.row + '"] svg');
+  if (!svg) {
+    // The playhead ran past the drawn sheet: draw once more, which adds its box.
+    const box = Math.floor(at / boxUnits());
+    if (recGrow !== box) { recGrow = box; render(); }
+    return;
+  }
+  const r = svg.getBoundingClientRect();
+  if (!recLine) {
+    recLine = document.createElement('div');
+    recLine.className = 'rec-line';
+    document.body.appendChild(recLine);
+  }
+  recLine.style.left = (r.left + ((LPAD + p.x) / VW) * r.width).toFixed(1) + 'px';   // unitPos x is from LPAD
+  recLine.style.top = r.top + 'px';
+  recLine.style.height = r.height + 'px';
+  if (p.row !== recRow) { recRow = p.row; svg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+}
+// The transport's ● Rec: the box open in the section panel, else the first
+// empty box after the music. Again: stop.
+export function recordHere() {
+  if (boxTakeOn()) { stopMetronome(); return; }
+  if (document.querySelector('#inspectBody .roll, #inspectBody .sec-empty') && openSection != null) {
+    recordBox(openSection);
+    return;
+  }
+  const boxes = scoreRows().flatMap(r => r.boxes);
+  const k = boxes.findLastIndex(b => b.entries.some(e => e.index != null));
+  const next = boxes[k + 1];
+  recordBox(next ? Number(next.at) : k < 0 ? 0 : Number(boxes[k].at) + boxUnits());
+}
+document.getElementById('recBtn')?.addEventListener('click', recordHere);
+// ■ Stop ends a recording too, as it does in Logic.
+document.getElementById('bStop')?.addEventListener('click', () => { if (boxTakeOn()) stopMetronome(); });
+
+// After Stop (which files the take), the fill mode the user had comes back.
+document.addEventListener('score:rendered', () => {
+  document.getElementById('recBtn')?.classList.toggle('on', boxTakeOn());
+  recRows = null;   // the pass grew: the playhead measures the new layout
+  if (!boxTakeOn() && recFill) {
+    const f = recFill;
+    recFill = null;
+    if (f !== state.fill) document.querySelector('#fillModes [data-fill="' + f + '"]')?.click();
+  }
+});
 
 // `nav` is the division on either side, as clock positions, or null at an end.
 export function sectionHTML(box, model, cap, nav = {}) {
@@ -448,12 +556,16 @@ export function sectionHTML(box, model, cap, nav = {}) {
     + stepHTML('prev', nav.prev, '‹', 'Previous box')
     + `<span class="big">Box ${Math.floor(box.at / cap) + 1}</span>`
     + stepHTML('next', nav.next, '›', 'Next box')
-    + `<span class="sec-lcd">${lcd}</span></div>`
+    + `<span class="sec-lcd">${lcd}</span>`
+    + `<button type="button" class="sec-step" data-act="copy" title="${sel ? 'Copy this note (Ctrl+C)' : 'Copy the whole box (Ctrl+C)'}">Copy</button>`
+    + '<button type="button" class="sec-step" data-act="paste" title="Paste after the selected note, or into this box (Ctrl+V)">Paste</button>'
+    + quantHTML(written.some(p => state.notes[p.index]?.take)) + '</div>'
+    + takesHTML(Number(box.at))
     + '<div class="iedit"><div class="stime-wrap">'
     + rollHTML(model, Number(box.at), sel)
     + barHTML(sel)
     + '<div class="sed-hint">Drag to move · drag the right edge to resize · '
-    + '↑↓ svara · Shift ↑↓ sthayi · ←→ nudge · Del</div>'
+    + '↑↓ svara · Shift ↑↓ sthayi · ←→ nudge · Del · Ctrl+C / Ctrl+V copy, paste</div>'
     + '</div></div>';
 }
 
@@ -515,6 +627,20 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
 
   panel.querySelectorAll('.sec-step[data-at]').forEach(b =>
     b.addEventListener('click', () => go(Number(b.dataset.at))));
+  panel.querySelectorAll('.sec-step[data-act="copy"], .sec-step[data-act="paste"]').forEach(b =>
+    b.addEventListener('click', () => clipboard(b.dataset.act === 'copy' ? 'c' : 'v')));
+  panel.querySelector('.sec-rec')?.addEventListener('click', () => recordBox(boxAt));
+  panel.querySelectorAll('.sec-takes [data-take]').forEach(b =>
+    b.addEventListener('click', () => pickTake(boxAt, Number(b.dataset.take))));
+  panel.querySelectorAll('.sec-takes [data-drop]').forEach(b =>
+    b.addEventListener('click', () => dropTake(boxAt, Number(b.dataset.drop))));
+  panel.querySelector('.sec-takes [data-keep]')?.addEventListener('click', e =>
+    dropTake(boxAt, Number(e.target.dataset.keep), true));
+  panel.querySelector('.sec-quant')?.addEventListener('change', e => {
+    const q = Number(e.target.value);
+    e.target.value = '';
+    if (q && !quantizeRange(boxAt, boxAt + cap, q)) redraw();
+  });
 
   // Everything downstream of a moved note moves with it. A sequence has no room
   // to slide one note through, so this is not decoration — it is what the edit
@@ -637,8 +763,14 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
       ?.addEventListener('click', () => { pick(p); redraw(); });
   });
 
-  // ---- the selected note: the control row and the keys ----
+  // ---- no note selected: the arrows move the whole section ----
+  sectionAt = sel ? null : boxAt;
+  openSection = boxAt;
+  goSection = go;
+  if (!sectionKeys) { sectionKeys = true; document.addEventListener('keydown', onSectionKey); }
   if (!sel) return;
+
+  // ---- the selected note: the control row and the keys ----
   const i = sel.index;
   const src = state.notes[i];
   const isNote = src.type === 'note';
@@ -674,6 +806,67 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
     e.stopPropagation();
     run[act]();
   });
+}
+
+// With a section open and no note in it selected, the arrow keys go to another
+// box: ←→ the previous / next one, ↑↓ the one above / below in the next row.
+// Nothing in the score changes. One listener for the document, reading the
+// section last wired — not while typing in a field, not while a tool (Break's
+// ←→) owns the keys.
+// Ctrl+C copies the note or rest you clicked — or, with none, the whole open
+// section; Ctrl+V pastes after the selected note (or the open section).
+let sectionAt = null;
+let openSection = null;
+let goSection = null;
+let sectionKeys = false;
+// An empty section has no roll to wire; clicking it still makes it the paste
+// target (and the start of ←→↑↓).
+export function pasteTarget(at) {
+  sectionAt = openSection = at;
+  if (!sectionKeys) { sectionKeys = true; document.addEventListener('keydown', onSectionKey); }
+}
+// Copy ('c') the selected note, or the open box with none; paste ('v') after it.
+function clipboard(k) {
+  const i = selectedNoteIndex();
+  if (k === 'c') { if (i >= 0) copyItem(i); else copySection(openSection); return; }
+  const put = paste(openSection, i);
+  if (put && put !== true) selectNote(state.notes.indexOf(put));
+}
+function onSectionKey(e) {
+  if (state.tool || !document.querySelector('#inspectBody .roll, #inspectBody .sec-empty')) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && openSection != null && (k === 'c' || k === 'v')) {
+    e.preventDefault();
+    clipboard(k);
+    return;
+  }
+  if (sectionAt == null || e.ctrlKey || e.metaKey || e.altKey) return;
+  const v = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  const h = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!v && !h) return;
+  const to = boxBeside(sectionAt, h || 0, -v || 0);
+  e.preventDefault();
+  if (to != null) goSection?.(to);
+}
+
+// The box `dx` along the flow, or `dy` rows down in the same column (the
+// nearest one a short row has). Only boxes with something in them open.
+function boxBeside(at, dx, dy) {
+  const rows = scoreRows();
+  const r = rows.findIndex(row => row.boxes.some(b => Number(b.at) === at));
+  if (r < 0) return null;
+  const c = rows[r].boxes.findIndex(b => Number(b.at) === at);
+  let box;
+  if (dx) {
+    const flat = rows.flatMap(row => row.boxes);
+    box = flat[flat.indexOf(rows[r].boxes[c]) + dx];
+  } else {
+    const row = rows[r + dy];
+    box = row && row.boxes[Math.min(c, row.boxes.length - 1)];
+  }
+  return box && box.entries.length ? Number(box.at) : null;
 }
 
 const KEYS = {

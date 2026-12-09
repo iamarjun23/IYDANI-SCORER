@@ -3,13 +3,8 @@
 **Write · Read · Play** — a desktop application for writing, hearing and
 printing music in DNG notation.
 
-> **Status: in active development.** The notation editor works and is ready for
-> hands-on testing. Online accounts, cloud storage, bookings and live lessons
-> are planned but **not built**: the earlier account code was removed on
-> 2026-12-05 and can be recovered from git history.
-> The current version number is in `package.json`.
-
----
+> **In active development.** The notation editor works and is ready for
+> hands-on testing.
 
 ## What it is
 
@@ -50,22 +45,19 @@ write, play, save or print music.
 - Import MIDI and MusicXML files. The melody is kept; the accompaniment is
   dropped.
 
-## Progress at a glance
+## Download
 
-| Area | Progress | Notes |
-|---|---:|---|
-| Notation editor (offline) | ~85% | Entry, layout, playback, save, import and export all working |
-| Audio and playback | ~80% | Recorded samples, sustain, metronome on one shared clock |
-| MIDI keyboard support | ~75% | Live input, output to the keyboard, tempo sync |
-| Import and export | ~65% | PDF, SVG, MP3, MIDI, print |
-| Desktop app and packaging | ~85% | Windows installer and portable build; Mac build set up |
-| Accounts and cloud | 0% | Earlier sign-in code removed 2026-12-05 (in git history) |
-| Live teaching and collaboration | ~3% | Screen mock-up only |
-| Payments, bookings and marketplace | 0% | Razorpay chosen as the payment provider; not started |
-| Automated testing | ~45% | 28 automated test suites run on every push, plus 7 checks that drive the running app |
+Get the latest version from the
+[Releases page](https://github.com/iamarjun23/IYDANI-SCORER/releases/latest):
 
-Overall, the **standalone editor is about 85% complete**, and about **25% of the
-full IYDANI product** (editor plus online platform) exists today.
+- **Windows:** `IYDANI-Scorer-<version>-x64.exe` installs the app;
+  `IYDANI-Scorer-<version>-portable.exe` runs without installing. The installer
+  is not code-signed yet, so Windows may show a SmartScreen warning the first
+  time: choose **More info**, then **Run anyway**.
+- **Mac:** the build is not signed yet. The first time, right-click the app and
+  choose **Open**.
+
+Once installed, the app checks for updates by itself.
 
 ## Known limitations
 
@@ -73,62 +65,6 @@ full IYDANI product** (editor plus online platform) exists today.
 - Repeats inside repeats are not supported; the app will not let you place one.
 - Compressed MusicXML (`.mxl`) files cannot be opened; use `.xml` or
   `.musicxml`. There is no MusicXML export.
-- The Windows installer is not code-signed yet, so Windows shows a SmartScreen
-  warning on first install ("More info" → "Run anyway").
-- The Mac build is unsigned until an Apple Developer account is set up.
-
-## What comes next
-
-1. **Tester round:** hand the current build to testers, collect problems, and
-   fix and release in small numbered updates.
-2. **Accounts:** build sign-in (the earlier version is in git history).
-3. **Cloud scores (phase 2):** scores saved to the account and available on any
-   computer.
-4. **Bookings and payments (phase 3):** teacher profiles, lesson bookings and
-   Razorpay payments.
-5. **Later:** live lessons (voice, shared score, annotations, recording) and a
-   marketplace.
-
-## Installing and running
-
-### For testers
-Use the installer built into `release/`:
-- `IYDANI-Scorer-<version>-x64.exe`: normal Windows installer.
-- `IYDANI-Scorer-<version>-portable.exe`: runs without installing.
-
-### For developers
-Requires Node.js 20+ and npm.
-
-```powershell
-npm install        # one-time setup
-npm start          # run the app
-npm run verify     # run all automated checks
-npm run build      # build the Windows installer and portable exe into release/
-```
-
-If `npm run build` fails with a `7za` symlink error, turn on Windows
-**Developer Mode** (search "Developer Mode" in Windows Settings) or run the terminal
-as Administrator, then build again.
-
-The Mac build (`npm run dist:mac`) has to be run on a Mac.
-
-## How the project is organised
-
-```text
-src/               The desktop app (Electron)
-  main.js          App window and security settings
-  renderer/        The notation editor itself
-  renderer/samples/  Recorded instrument notes
-tests/             Automated tests
-tools/             Build, version and checking scripts
-```
-
-**Security:** the editor runs in a locked-down window with no direct access to
-the computer. Web links open in the normal browser. Apart from checking for
-updates, the app does not connect to the internet.
-
-**Versioning:** every change bumps the version number, so any build can be traced
-to exactly what was in it.
 
 ## License
 

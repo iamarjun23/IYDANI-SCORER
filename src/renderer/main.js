@@ -21,6 +21,7 @@ import { installKeyboard } from './keyboard.js';
 import { installDismiss } from './popover.js';
 import { initUpdater } from './updater-ui.js';
 import { installInspector } from './inspector.js';
+import { installTexts } from './texts.js';
 import { wireLegend } from './legend.js';
 import { wireAbout } from './about.js';
 import { installBreakTool } from './breaks.js';
@@ -148,6 +149,10 @@ function initFileLoader() {
         state.notes = data.notes;
         state.bars = data.bars;
         state.breaks = data.breaks;
+        state.raga = data.raga;
+        state.tonesOff = data.tonesOff;
+        state.texts = data.texts;
+        state.boxTakes = data.boxTakes;
         // A file does not carry where somebody was editing it, so the pointer
         // starts clear on the score that has just been opened.
         state.lastBreak = null;
@@ -243,6 +248,7 @@ function init() {
   wireHeaderButtons();
   installKeyboard();
   installInspector();
+  installTexts();
   installBreakTool();
   installRepeatTool();
   installNoteDrag();

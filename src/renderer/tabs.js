@@ -15,6 +15,10 @@ export function saveDoc() {
     // meaningful against the document it was counted in, so it is stored per
     // tab rather than left standing when another document is swapped in.
     lastBreak: state.lastBreak,
+    raga: state.raga || null,
+    tonesOff: state.tonesOff || null,
+    texts: state.texts || [],
+    boxTakes: state.boxTakes || {},
     title: state.title,
     file: state.file,
     preset: state.preset,
@@ -50,6 +54,10 @@ export function loadDoc(i) {
   state.bars = d.bars;
   state.breaks = d.breaks || [];
   state.lastBreak = d.lastBreak ?? null;
+  state.raga = d.raga;
+  state.tonesOff = d.tonesOff ?? null;
+  state.texts = d.texts;
+  state.boxTakes = d.boxTakes;
   state.title = d.title;
   state.file = d.file || '';
   state.preset = d.preset;

@@ -11,6 +11,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const DIR = path.join(process.cwd(), 'src', 'renderer');
 const files = readdirSync(DIR).filter(f => f.endsWith('.js'));
@@ -74,8 +75,20 @@ for (const f of files) {
   }
 }
 
+// A file that does not parse stops the whole renderer at launch (an unescaped
+// quote in a help string once did), and no unit test loads every file.
+for (const f of files) {
+  try {
+    execFileSync(process.execPath, ['--check', path.join(DIR, f)], { stdio: 'pipe' });
+  } catch (e) {
+    problems++;
+    const why = String(e.stderr).split('\n').find(l => /Error/.test(l));
+    console.log(`\n  ${f}\n    SYNTAX ERROR: ${why}`);
+  }
+}
+
 if (problems) {
-  console.log(`\n  ${problems} missing import(s)\n`);
+  console.log(`\n  ${problems} problem(s)\n`);
   process.exit(1);
 }
-console.log(`  ${files.length} modules checked, no missing imports`);
+console.log(`  ${files.length} modules checked: they parse, no missing imports`);

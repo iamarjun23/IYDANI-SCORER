@@ -8,12 +8,12 @@
 // rows are only the default. lookupKey() in keybinds.js is the live answer, so
 // a rebound keyboard takes effect here with nothing to rebuild.
 
-import { SVARA_TONES, SVARAS, semiOf } from './config.js';
+import { SVARA_TONES, SVARAS, semiOf, scaleFilled } from './config.js';
 import { lookupKey } from './keybinds.js';
 import { isCapturing } from './keymap.js';
 import { state } from './state.js';
 import {
-  addNote, beginMetronomeEntry, closeMetronomeSilence, deleteLast, endMetronomeEntry,
+  addNote, beginMetronomeEntry, closeMetronomeSilence, deleteLast, endMetronomeEntry, removeNote,
   startHoldPromotion, stepNotePitch,
 } from './score.js';
 import { selectedNoteIndex } from './section.js';
@@ -92,8 +92,8 @@ export function installKeyboard() {
       const tone = SVARA_TONES[m.idx];
       if (e.shiftKey && tone.variant == null) { e.preventDefault(); return; }
       // The notehead the scale writes this svara with, and its opposite.
-      const scaleFilled = !!SVARAS[m.idx].filled;
-      const head = (e.shiftKey ? !scaleFilled : scaleFilled) ? 'f' : 'o';
+      const plain = scaleFilled(m.idx);
+      const head = (e.shiftKey ? !plain : plain) ? 'f' : 'o';
 
       const selectedSym = state.sym;
       // Keep the sthayi selector in step with the row being typed on, so the
@@ -136,6 +136,9 @@ export function installKeyboard() {
     if (k === 'delete' || k === 'backspace') {
       if (deleteSelectedBar()) { e.preventDefault(); return; }
     }
+    // Delete: the note or rest selected on the sheet (a note becomes silence; a
+    // rest goes and its section closes up inside itself).
+    if (k === 'delete' && selectedNoteIndex() >= 0) { removeNote(selectedNoteIndex()); e.preventDefault(); return; }
     if (k === 'backspace') { deleteLast(); e.preventDefault(); return; }
     if (k === ' ')         { (e.shiftKey ? playPart : togglePlay)(); e.preventDefault(); return; }
   });

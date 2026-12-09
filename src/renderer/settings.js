@@ -7,7 +7,7 @@
 // by the tests, where there is no localStorage at all.
 
 import { state } from './state.js';
-import { INPUT_DELAYS } from './config.js';
+import { INPUT_DELAYS, QUANTIZE_GRIDS, QUANTIZE_STRENGTHS, QUANTIZE_RANGES } from './config.js';
 
 const STORE_KEY = 'dng.settings.v1';
 
@@ -22,6 +22,9 @@ const DEFAULTS = {
   // played note keeps the timing it was played with until a coarser grid is
   // asked for.
   quantize: 1,
+  // Q-Strength and Q-Range, at Logic's defaults: full strength, every note.
+  qStrength: 100,
+  qRange: 0,
   // Input delay and count-in — see state.js.
   inputLatency: 0,
   countIn: false,
@@ -57,7 +60,9 @@ const DEFAULTS = {
 // hand and shared with whatever else the origin stores, so nothing is trusted.
 const ALLOWED = {
   holdWrites: ['time', 'fixed', 'palette'],
-  quantize: [1, 2, 4, 8],
+  quantize: QUANTIZE_GRIDS,
+  qStrength: QUANTIZE_STRENGTHS,
+  qRange: QUANTIZE_RANGES,
   inputLatency: INPUT_DELAYS,
   countIn: [true, false],
   midiSink: ['internal', 'device'],

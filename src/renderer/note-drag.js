@@ -14,12 +14,12 @@
 import { state } from './state.js';
 import {
   VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, SOUND, REST_MAP,
-  SVARAS, SCRIPTS, TONE_LETTER, MA_INDEX, NOTE_GEOM, semiOf, hasVariant, isFilled,
+  SVARAS, SCRIPTS, TONE_LETTER, MA_INDEX, NOTE_GEOM, semiOf, hasVariant, isFilled, scaleFilled,
 } from './config.js';
 import {
   scoreRows, unitAtX, noteY, noteGlyph, restMark, ledgerLines, stemTip, stemPointsDown,
 } from './notation.js';
-import { placeAt } from './score.js';
+import { placeAt, toggleChukki } from './score.js';
 import { pluck, freqOf } from './audio.js';
 
 const CLICK_SLOP = 4;
@@ -48,12 +48,13 @@ export function pitchAtY(y) {
 // keeps its OWN, or moving a hollow Ri would land it filled and sound a
 // different note. Sa and Pa have no variant, so they always come out hollow.
 export function headFor(svi, shift, src = null) {
-  const base = src ? isFilled(src.svaraIndex, src.head) : !!SVARAS[svi].filled;
+  const base = src ? isFilled(src.svaraIndex, src.head) : scaleFilled(svi);
   const filled = shift ? !base : base;
   return filled && hasVariant(svi) ? 'f' : 'o';
 }
 
-const dragSrc = d => (d.from != null ? state.notes[d.from] : null);
+// The goli a drop starts from: the moved note's own, or the palette glyph's.
+const dragSrc = d => (d.from != null ? state.notes[d.from] : d.head ? { head: d.head } : null);
 
 function rowGeometry() {
   const rows = scoreRows();
@@ -87,7 +88,8 @@ function targetAt(e) {
   for (const b of best.row.boxes) {
     for (const en of b.entries) {
       if (x >= en.x && x < en.x + en.w) {
-        const after = x >= en.x + en.w / 2;
+        // On a rest the note takes the rest's place: it starts where the rest does.
+        const after = en.note.type !== 'rest' && x >= en.x + en.w / 2;
         unit = after ? en.at + en.units : en.at;
         bx = after ? en.x + en.w : en.x;
       }
@@ -164,11 +166,27 @@ function move(e) {
     document.body.appendChild(ghost);
     document.body.classList.add('note-dragging');
   }
+  if (drag.chukki) return showChukki(e);
   drag.target = overSheet(e) ? targetAt(e) : null;
   show(e, drag.target);
 }
 
+// The chukki goes onto whatever written note or rest is under the pointer.
+function showChukki(e) {
+  document.querySelector('#score .glyph.chukki-to')?.classList.remove('chukki-to');
+  const g = document.elementFromPoint(e.clientX, e.clientY)?.closest('#score .glyph[data-src]');
+  drag.target = g && g.dataset.src !== '' ? Number(g.dataset.src) : null;
+  g?.classList.toggle('chukki-to', drag.target != null);
+  ghost.style.display = 'block';
+  ghost.style.left = `${e.clientX + 8}px`;
+  ghost.style.top = `${e.clientY - 18}px`;
+  ghost.querySelector('.art').innerHTML = '<svg width="12" height="12"><circle cx="6" cy="6" r="4" fill="var(--accent, #1f6feb)"/></svg>';
+  ghost.querySelector('.nm').textContent = drag.target == null ? ''
+    : (g.dataset.dot === '1' ? 'remove chukki' : 'add chukki');
+}
+
 function clear() {
+  document.querySelector('#score .glyph.chukki-to')?.classList.remove('chukki-to');
   ghost?.remove();
   ghost = null;
   document.body.classList.remove('note-dragging');
@@ -182,6 +200,7 @@ function end(e) {
   if (!d.moved) return;
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 0);
+  if (d.chukki) { if (d.target != null) toggleChukki(d.target); return; }
   const t = d.target;
   if (!t) return;
   if (d.rest) {
@@ -210,7 +229,8 @@ export function installNoteDrag() {
 
   document.getElementById('soundGrid').addEventListener('pointerdown', e => {
     const el = e.target.closest('[data-snd]');
-    if (el && idle()) begin({ sym: el.dataset.snd }, e);
+    if (el && idle()) begin({ sym: el.dataset.snd, head: el.dataset.head }, e);
+    if (e.target.closest('[data-chukki]') && idle()) begin({ chukki: true }, e);
   });
   document.getElementById('restGrid').addEventListener('pointerdown', e => {
     const el = e.target.closest('[data-rest]');

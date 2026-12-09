@@ -2,7 +2,7 @@
 // pickers that anchor to the toolbar. All of these share one popover.
 
 import { state } from './state.js';
-import { MENUS, TITLES, INPUT_DELAYS } from './config.js';
+import { MENUS, TITLES, INPUT_DELAYS, QUANTIZE_GRIDS, QUANTIZE_STRENGTHS, QUANTIZE_RANGES } from './config.js';
 import { shortcutLabel } from './platform.js';
 import { show, hide, pop } from './popover.js';
 import { undo, redo } from './history.js';
@@ -93,7 +93,9 @@ const CHECKED = {
   holdTime:    () => state.holdWrites === 'time',
   holdFixed:   () => state.holdWrites === 'fixed',
   holdPalette: () => state.holdWrites === 'palette',
-  ...Object.fromEntries([1, 2, 4, 8].map(q => [`q:${q}`, () => state.quantize === q])),
+  ...Object.fromEntries(QUANTIZE_GRIDS.map(q => [`q:${q}`, () => state.quantize === q])),
+  ...Object.fromEntries(QUANTIZE_STRENGTHS.map(v => [`qs:${v}`, () => state.qStrength === v])),
+  ...Object.fromEntries(QUANTIZE_RANGES.map(v => [`qr:${v}`, () => state.qRange === v])),
   ...Object.fromEntries(INPUT_DELAYS.map(ms => [`lat:${ms}`, () => state.inputLatency === ms])),
   countIn: () => state.countIn,
   activityToggle: activityOn,
@@ -150,6 +152,9 @@ function doAct(a) {
       // The grid is both record quantize and, as Logic's region Quantize, a
       // re-snap of every take already recorded (one undo; raw timing is kept).
       if (a.startsWith('q:')) { setSetting('quantize', Number(a.slice(2))); requantizeTakes(); }
+      // Strength and Range re-snap the takes too, as Logic's region parameters do.
+      else if (a.startsWith('qs:')) { setSetting('qStrength', Number(a.slice(3))); requantizeTakes(); }
+      else if (a.startsWith('qr:')) { setSetting('qRange', Number(a.slice(3))); requantizeTakes(); }
       // Not retroactive: the delay applies to keys from now on.
       else if (a.startsWith('lat:')) setSetting('inputLatency', Number(a.slice(4)));
       else if (a === 'countIn') setSetting('countIn', !state.countIn);

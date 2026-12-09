@@ -23,7 +23,7 @@ import { setSetting } from './settings.js';
 // inspector -> section, never back.
 import {
   beatsLabel, SYM_LABEL, STHAYI, rollModel, sectionHTML, wireSection, sectionBusy,
-  selectNote, selectedNoteIndex,
+  selectNote, selectedNoteIndex, pasteTarget, recHTML, recordBox,
 } from './section.js';
 
 function ledgersOf(y) {
@@ -202,9 +202,17 @@ export function installInspector() {
     rows.flatMap(r => r.boxes).find(b => Number(b.at) === Number(at));
 
   const openSection = at => {
-    const rows = scoreRows();
+    const rows = scoreRows(state.recView?.() || state.notes);   // recording: the live pass, as the sheet
     const box = boxAtUnit(rows, at);
-    if (!box || !box.entries.length) { selAt = null; panel.innerHTML = EMPTY; return; }
+    if (!box) { selAt = null; panel.innerHTML = EMPTY; return; }
+    if (!box.entries.length) {
+      selAt = Number(at);
+      pasteTarget(selAt);
+      panel.innerHTML = '<div class="iempty sec-empty">Empty section. Press Ctrl+V to paste'
+        + ' a copied note or section here, or record into it: ' + recHTML() + '</div>';
+      panel.querySelector('.sec-rec').addEventListener('click', () => recordBox(selAt));
+      return;
+    }
     selAt = Number(at);
     const cap = boxUnits();
     const model = rollModel(box, rows, cap);

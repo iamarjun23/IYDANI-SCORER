@@ -3,17 +3,18 @@
 
 import { state } from './state.js';
 import {
-  SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP,
+  SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP, SVARA_TONES, SVARAS,
 } from './config.js';
 import { repeatGlyphSVG, render } from './notation.js';
-import { addRest, deleteRow } from './score.js';
+import { glyphTile } from './legend.js';
+import { addRest, deleteRow, connectNotes, setRaga } from './score.js';
 import { setBreakTool, isBreakTool } from './breaks.js';
 import { setRepeatTool, repeatToolState } from './repeats.js';
+import { addTextAt } from './texts.js';
 
 // Icon dimensions in each palette grid. Centralised so it's one edit when
 // the tool sidebar needs resizing.
 const SIZE = {
-  sound: { w: 20, h: 28 },
   rest: { w: 18, h: 24 },
   repeat: { w: 26, h: 34 },     // sidebar palette icons — bigger
 };
@@ -65,6 +66,18 @@ function delRowGlyph() {
     stroke-width="2" stroke-linecap="round"><path d="M3 12h18"/><path d="M8 7l8 10M16 7l-8 10"/></svg>`;
 }
 
+// Text: a capital T.
+function textGlyph() {
+  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round"><path d="M5 5h14M12 5v15M9 20h6"/></svg>`;
+}
+
+// Connect: two noteheads under an arc.
+function connectGlyph() {
+  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round"><path d="M5 12q7 -9 14 0"/><circle cx="5" cy="17" r="2.5"/><circle cx="19" cy="17" r="2.5"/></svg>`;
+}
+
 // The tone legend printed at the top right of the sheet: the twelve tones in
 // semitone order with the notehead each one is written with underneath. Both
 // rows come straight from config — TONE_LETTER and TONE_MARK — so the key
@@ -77,15 +90,53 @@ const TRI_MARK = '<svg class="mk-t" viewBox="0 0 12 11" aria-hidden="true">'
   + '<polygon points="6,1.2 11,9.8 1,9.8" fill="none" stroke="#111" stroke-width="1.5"'
   + ' stroke-linejoin="round"/></svg>';
 
+// The table is edited in place, one tone at a time: click a tone — its letter
+// or its notehead, the column is one target — to switch it off (its notehead
+// box empties, the letter stays) or back on. Ctrl+Z undoes a stray click. The
+// raga follows: where only ONE form of R G M D N is on, a plain key writes that
+// form; with both or neither on it writes the usual one. An older file with
+// only a raga shows the form it does not use as off.
+const SVI_OF = {};
+SVARA_TONES.forEach((t, i) => { SVI_OF[t.natural] = i; if (t.variant != null) SVI_OF[t.variant] = i; });
+const inUse = s => {
+  if (state.tonesOff) return !state.tonesOff[s];
+  const t = SVARA_TONES[SVI_OF[s]];
+  return !state.raga || (state.raga[SVI_OF[s]] ? t.variant : t.natural) === s;
+};
 export function buildTones() {
-  const head = `<tr>${TONE_LETTER.map(l => `<td>${l}</td>`).join('')}</tr>`;
-  const marks = `<tr>${TONE_MARK.map(m => (m === 't'
-    ? '<td class="mk">' + TRI_MARK + '</td>'
-    : '<td class="mk"><span class="mk-' + m + '"></span></td>')).join('')}</tr>`;
-  document.getElementById('tonesTable').innerHTML = head + marks;
+  const cell = (s, inner, mk = '') => '<td data-s="' + s + '" class="' + mk + (inUse(s) ? '' : ' off') + '">' + (mk && !inUse(s) ? '' : inner) + '</td>';
+  const semis = TONE_LETTER.map((_, s) => s);
+  const t = document.getElementById('tonesTable');
+  t.innerHTML = '<tr>' + semis.map(s => cell(s, TONE_LETTER[s])).join('') + '</tr><tr>'
+    + semis.map(s => cell(s, TONE_MARK[s] === 't' ? TRI_MARK : '<span class="mk-' + TONE_MARK[s] + '"></span>', 'mk')).join('') + '</tr>';
+  t.title = 'Click a tone to switch it on or off. Notes already written keep their sound.';
+  hoverTone(t.dataset.hover);   // the rebuild after a click must not drop the highlight
 }
 
-export const initTones = buildTones;
+function hoverTone(s) {
+  const t = document.getElementById('tonesTable');
+  if (s == null) delete t.dataset.hover; else t.dataset.hover = s;
+  t.querySelectorAll('td[data-s]').forEach(td => td.classList.toggle('hov', td.dataset.s === s));
+}
+
+function pickTone(e) {
+  const td = e.target.closest('td[data-s]');
+  if (!td) return;
+  const off = TONE_LETTER.map((_, s) => !inUse(s));
+  off[Number(td.dataset.s)] = !off[Number(td.dataset.s)];
+  if (!off.some(Boolean)) { setRaga(null); return; }
+  setRaga(SVARA_TONES.map((t, i) => (t.variant == null || off[t.natural] === off[t.variant]
+    ? !!SVARAS[i].filled : !off[t.variant])), off);
+}
+
+export function initTones() {
+  buildTones();
+  document.addEventListener('score:rendered', buildTones);
+  const t = document.getElementById('tonesTable');
+  t.addEventListener('click', pickTone);
+  t.addEventListener('mouseover', e => hoverTone(e.target.closest('td[data-s]')?.dataset.s));
+  t.addEventListener('mouseleave', () => hoverTone(null));
+}
 
 // A repeat glyph ARMS the tool rather than inserting anything: the pair is
 // then placed on the sheet by two clicks, the way the Break tool is armed and
@@ -139,11 +190,17 @@ export function buildPalettes() {
     ['bindu', 'Bindu'], ['vasu', 'Vasu'], ['praya', 'Praya'],
     ['danta', 'Danta'], ['guru', 'Guru'], ['Maguru', 'Maguru'],
   ];
-  document.getElementById('soundGrid').innerHTML = sounds.map((s, i) =>
-    `<div class="glyph ${i === 0 ? 'sel' : ''}" data-snd="${s[0]}" title="${s[1]} — weight ${weightLabel(SOUND[s[0]].dur)}">
-      <span class="art">${img(SYM_FILE[s[0]].white, SIZE.sound.w, SIZE.sound.h)}</span>
+  // Each symbol twice, hollow goli then filled, drawn by the staff's own
+  // noteGlyph (via the legend's tile) — drag the one you want onto the staff.
+  document.getElementById('soundGrid').innerHTML = sounds.flatMap((s, i) => ['o', 'f'].map(h =>
+    `<div class="glyph ${i === 0 && h === 'o' ? 'sel' : ''}" data-snd="${s[0]}" data-head="${h}" title="${s[1]} — ${h === 'f' ? 'filled' : 'hollow'} goli, weight ${weightLabel(SOUND[s[0]].dur)}">
+      <span class="art">${glyphTile(s[0], { filled: h === 'f' })}</span>
       <span class="nm" data-i18n="${s[1]}">${s[1]}</span>
-    </div>`).join('');
+    </div>`)).join('')
+    + `<div class="glyph" data-chukki="1" title="Chukki — drag onto a note or rest: half as long again (drag again to take it off). Danta takes none.">
+      <span class="art"><svg width="20" height="34" viewBox="0 0 20 34"><circle cx="10" cy="17" r="4" fill="currentColor"/></svg></span>
+      <span class="nm" data-i18n="Chukki">Chukki</span>
+    </div>`;
 
   const rests = [
     ['rest_symbol_1', 'Bindu Rest'], ['rest_2', 'Vasu Rest'],
@@ -192,6 +249,14 @@ export function buildPalettes() {
     <div class="glyph" data-tool="delrow" title="Delete row — click this, then click a row on the sheet to delete it and its notes; the music after moves up. Stays on until you click it again (or Esc).">
       <span class="art">${delRowGlyph()}</span>
       <span class="nm" data-i18n="Delete row">Delete row</span>
+    </div>
+    <div class="glyph" data-tool="connect" title="Connect — click this, then drag from one note to another to join them with an arc. Same note = a tie (plays as one held note); different notes = a slur. Do it again on the same two to take the arc off. Esc turns it off.">
+      <span class="art">${connectGlyph()}</span>
+      <span class="nm" data-i18n="Connect">Connect</span>
+    </div>
+    <div class="glyph" data-tool="text" title="Text — click this, then click anywhere on the page and type (English or Kannada). Drag a text to move it, double-click to edit, right-click for size, Del removes it.">
+      <span class="art">${textGlyph()}</span>
+      <span class="nm" data-i18n="Text">Text</span>
     </div>`;
 
   // -------- listeners --------
@@ -201,7 +266,7 @@ export function buildPalettes() {
     if (!el) return;
     const t = el.dataset.tool;
     if (t === 'newrow') return setSheetTool('newrow', true);   // off is a right-click
-    if (t === 'delrow') return setSheetTool('delrow', state.tool !== 'delrow');
+    if (t === 'delrow' || t === 'connect' || t === 'text') return setSheetTool(t, state.tool !== t);
     setBreakTool(!isBreakTool());
     syncLayout();
   });
@@ -235,13 +300,38 @@ export function buildPalettes() {
     e.stopPropagation();
     deleteRow(Number(row.dataset.row));
   }, true);
+  // Connect: press on one note, let go on another.
+  const noteAt = e => {
+    const g = e.target.closest('.glyph[data-kind="note"][data-src]');
+    return g && g.dataset.src !== '' ? Number(g.dataset.src) : null;
+  };
+  let joinFrom = null;
+  score.addEventListener('pointerdown', e => {
+    if (state.tool !== 'connect') return;
+    joinFrom = noteAt(e);
+    if (joinFrom != null) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  window.addEventListener('pointerup', e => {
+    if (state.tool !== 'connect' || joinFrom == null) return;
+    const to = noteAt(e);
+    if (to != null && to !== joinFrom) connectNotes(joinFrom, to);
+    joinFrom = null;
+  });
+  score.addEventListener('click', e => { if (state.tool === 'connect') e.stopPropagation(); }, true);
+  // Text: one click, one box, then the tool puts itself away so typing starts.
+  document.querySelector('.sheet').addEventListener('click', e => {
+    if (state.tool !== 'text' || e.target.closest('.ftext')) return;
+    e.stopPropagation();
+    setSheetTool('text', false);
+    addTextAt(e.clientX, e.clientY);
+  }, true);
   score.addEventListener('contextmenu', e => {
     if (state.tool !== 'newrow') return;
     e.preventDefault();
     addRows(-1);
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && /^(newrow|delrow)$/.test(state.tool)) setSheetTool(state.tool, false);
+    if (e.key === 'Escape' && /^(newrow|delrow|connect|text)$/.test(state.tool)) setSheetTool(state.tool, false);
   });
 
   // Each Layout button lights while its tool is armed; the body class gives the
@@ -250,11 +340,13 @@ export function buildPalettes() {
     setSelected('#layoutGrid', g => (g.dataset.tool === 'break' ? isBreakTool() : state.tool === g.dataset.tool));
     document.body.classList.toggle('delrow-mode', state.tool === 'delrow');
     document.body.classList.toggle('newrow-mode', state.tool === 'newrow');
+    document.body.classList.toggle('connect-mode', state.tool === 'connect');
+    document.body.classList.toggle('text-mode', state.tool === 'text');
   };
   document.addEventListener('tool:changed', syncLayout);
 
   document.getElementById('soundGrid').addEventListener('click', e => {
-    const el = e.target.closest('.glyph');
+    const el = e.target.closest('.glyph[data-snd]');
     if (!el) return;
     setSelected('#soundGrid', g => g === el);
     state.sym = el.dataset.snd;

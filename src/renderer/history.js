@@ -31,6 +31,10 @@ function restore(str) {
   // was dragged from. Older snapshots have none; render() drops a pointer
   // that names no break anyway.
   state.lastBreak = o.lastBreak ?? null;
+  state.raga = o.raga ?? null;
+  state.tonesOff = o.tonesOff ?? null;
+  state.texts = o.texts || [];
+  state.boxTakes = o.boxTakes || {};
   // ...and predate the metre being real. Leaving the current one alone is the
   // only safe reading: an undefined key would fall back to CHATUSRA and
   // silently re-bar the score.
