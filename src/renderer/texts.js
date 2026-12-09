@@ -89,7 +89,11 @@ function wire(d, t) {
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      renderTexts();
+      if (moved) return renderTexts();
+      // A plain click keeps this element: rebuilding it here would split a
+      // double-click across two elements and it would never fire.
+      d.parentNode?.querySelectorAll('.ftext.sel').forEach(o => o.classList.remove('sel'));
+      d.classList.add('sel');
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
