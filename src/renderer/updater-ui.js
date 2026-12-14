@@ -127,7 +127,7 @@ function showUpdate() {
     </div>
     <div class="upd-foot">
       <button class="mbtn" data-upd="later">Later</button>
-      <button class="mbtn accent" data-upd="now">${window.hamsleka?.platform === 'darwin' ? 'Download update' : 'Restart now'}</button>
+      <button class="mbtn accent" data-upd="now">Restart now</button>
     </div>
   </div>`;
   const q = (s) => dlg.querySelector(s);
