@@ -51,7 +51,7 @@ import {
   REPEAT_DOT_R, REPEAT_DOT_DX, REPEAT_DOT_GAP2, REPEAT_DOT_GAP,
   REPEAT_W, REPEAT_PAIR_SPAN,
   DOT_MULT, DOTTABLE, DOT_R, DOT_GAP, DOT_ROOM,
-  MA_INDEX, M2_TRI_W, M2_TRI_H, TONE_LETTER, semiOf, useRaga,
+  MA_INDEX, M2_TRI_W, M2_TRI_H, TONE_LETTER, semiOf, useRaga, isFilled,
   NOTE_SCALE, NOTE_GEOM, GOLI_R, STEM_LEN, NOTE_INK_W, BAR_W, BAR_H,
   VW, LPAD, RPAD, BX0, USABLE_W, TOPY, GTOP, MAGY, BOTY, STEP,
   SVARA_RUNG, RUNGS_PER_OCTAVE,
@@ -1511,7 +1511,7 @@ function rowSVG(row, hl, at, interactive = true) {
     }
 
     const y = noteY(n.svaraIndex, n.oct);
-    const variant = n.head === 'f' ? true : n.head === 'o' ? false : SVARAS[n.svaraIndex].filled;
+    const variant = isFilled(n.svaraIndex, n.head);   // follows the raga, as playback does
 
     // A key still held is not a symbol yet — its length is still being played.
     // Like a DAW's piano roll it is drawn as the head plus a bar growing to
@@ -1781,7 +1781,8 @@ function playheadIn(row) {
 
 function rowMarkup(rows, i) {
   const next = rows[i + 1];
-  const key = [i, state.lastBreak, state.showNames ? 1 : 0, state.selBar, boxUnits(),
+  // The raga too: it decides filled or hollow for every note still on 'auto'.
+  const key = [i, JSON.stringify(state.raga), state.lastBreak, state.showNames ? 1 : 0, state.selBar, boxUnits(),
     groupEdges().join(), next && next.brk ? next.brkOrd : '',
     playheadIn(rows[i]) ? `${state.hlIndex}|${state.hlAt}` : '', JSON.stringify(rows[i])].join('\u0002');
   let html = markupCache.get(key);

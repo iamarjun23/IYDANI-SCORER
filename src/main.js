@@ -153,13 +153,11 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // The editor never navigates itself. Every file:// URL shares the origin
+  // "null", so an origin check let a dropped file replace the editor.
   win.webContents.on('will-navigate', (event, url) => {
-    const target = new URL(url);
-    const here = new URL(win.webContents.getURL());
-    if (target.origin !== here.origin) {
-      event.preventDefault();
-      shell.openExternal(url);
-    }
+    event.preventDefault();
+    if (url.startsWith('http://') || url.startsWith('https://')) shell.openExternal(url);
   });
 
   // DevTools is opened by hand in dev, not at launch. The application menu is
