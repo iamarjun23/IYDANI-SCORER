@@ -52,6 +52,29 @@ export const MAX_BPM = 240;
 // writes (a hold stops at HOLD_CAP_BEATS, 64). MAX_REPEAT is what repeatMark()
 // DRAWS — it clamps the dots to 2..4 — so a file asking for x10 used to show
 // four dots and play ten times; now the ink and the sound agree.
+// The 14 expression marks (the user's sheet of 2026-12-18): drawn, placed
+// anywhere on the page like free text, never played. Each is the inside of a
+// 24x24 SVG in currentColor; `kn` is the name the sheet gives it.
+const DOT = (x, y, r = 3.2) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor"/>`;
+const LN = 'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"';
+export const MARKS = {
+  neradani: { kn: 'ನೇರದನಿ', en: 'Neradani', svg: `<path d="M12 2v20" ${LN}/>${DOT(12, 12)}` },
+  dumbidani: { kn: 'ದುಂಬೀದನಿ', en: 'Dumbidani', svg: `<path d="M2 8c3 0 6 2 7 7M22 8c-3 0-6 2-7 7" ${LN}/>${DOT(12, 15)}` },
+  pisudani: { kn: 'ಪಿಸುದನಿ', en: 'Pisudani', svg: `<path d="M2 12h20" ${LN}/>${DOT(12, 12)}` },
+  meludani: { kn: 'ಮೆಲುದನಿ', en: 'Meludani', svg: `<path d="M4 4l16 16M20 4L4 20" ${LN}/>${DOT(12, 12)}` },
+  nakalu: { kn: 'ನಕಲು', en: 'Nakalu', svg: `<circle cx="5" cy="6" r="1.8" ${LN}/><path d="M10 3q3 4.5 0 9t0 9M14 3q3 4.5 0 9t0 9" ${LN}/>${DOT(19, 18, 1.8)}` },
+  bhavani: { kn: 'ಭಾವನಿ', en: 'Bhavani', svg: `<path d="M5 15a7 7 0 0 1 14 0" ${LN}/>${DOT(12, 15, 2.8)}` },
+  hindani: { kn: 'ಹಿಂದನಿ', en: 'Hindani', svg: `<path d="M7 17C5 10 8 6 14 6" ${LN}/>${DOT(13, 15, 4.5)}` },
+  mundani: { kn: 'ಮುಂದನಿ', en: 'Mundani', svg: `<path d="M17 17C19 10 16 6 10 6" ${LN}/>${DOT(11, 15, 4.5)}` },
+  daniyottu: { kn: 'ದನಿಯೊತ್ತು', en: 'Daniyottu', svg: `<circle cx="12" cy="12" r="8" ${LN}/>${DOT(12, 12, 4)}` },
+  chimmu: { kn: 'ಚಿಮ್ಮು', en: 'Chimmu', svg: `<path d="M3 16L8 9l4 6 4-6 5 7" ${LN}/>${DOT(3, 16, 2)}${DOT(21, 16, 2)}` },
+  najakat: { kn: 'ನಜಾಕತ್', en: 'Najakat', svg: `<path d="M4 4q-4 8 0 16M7.5 6q-2.5 6 0 12M20 4q4 8 0 16M16.5 6q2.5 6 0 12" ${LN}/>${DOT(12, 12, 3.5)}` },
+  katnit: { kn: 'ಕಟ್ ನಿಟ್', en: 'Kat Nit', svg: `<path d="M5 19L12 6l7 13M12 9v10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>` },
+  usha: { kn: 'ಉಷಾ', en: 'Usha', svg: `<path d="M22 6L2 12l20 6" ${LN}/>` },
+  nisha: { kn: 'ನಿಷಾ', en: 'Nisha', svg: `<path d="M2 6l20 6L2 18" ${LN}/>` },
+};
+export const markSVG = (key, px) => `<svg width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[key].svg}</svg>`;
+
 export const MAX_NOTE_BEATS = 256;
 export const MAX_REPEAT = 4;
 export function safeScore(d) {
@@ -77,8 +100,12 @@ export function safeScore(d) {
   d.breaks = (Array.isArray(d.breaks) ? d.breaks : []).filter(num);
   // Free text boxes: somebody else's text, capped and typed before it is used.
   d.texts = (Array.isArray(d.texts) ? d.texts : []).slice(0, 200)
-    .filter(t => t && typeof t === 'object' && num(t.x) && num(t.y) && typeof t.text === 'string')
-    .map(t => ({ x: Number(t.x), y: Number(t.y), text: t.text.slice(0, 500), size: [0, 1, 2].includes(t.size) ? t.size : 1 }));
+    .filter(t => t && typeof t === 'object' && num(t.x) && num(t.y)
+      && (typeof t.text === 'string' || Object.hasOwn(MARKS, t.mark)))
+    .map(t => ({
+      x: Number(t.x), y: Number(t.y), size: [0, 1, 2].includes(t.size) ? t.size : 1,
+      ...(Object.hasOwn(MARKS, t.mark) ? { mark: t.mark } : { text: t.text.slice(0, 500) }),
+    }));
   // Takes per box: { [boxStart]: { takes: [[note…]…], pick } }, bounded like notes.
   const takes = {};
   if (d.boxTakes && typeof d.boxTakes === 'object' && !Array.isArray(d.boxTakes)) {
@@ -93,6 +120,15 @@ export function safeScore(d) {
     }
   }
   d.boxTakes = takes;
+  // Quantize per box: { [boxStart]: { q, s, r } }, Logic's region Q settings.
+  const boxQ = {};
+  if (d.boxQ && typeof d.boxQ === 'object' && !Array.isArray(d.boxQ)) {
+    for (const [k, v] of Object.entries(d.boxQ).slice(0, 2000)) {
+      if (/^\d+$/.test(k) && v && QUANTIZE_GRIDS.includes(v.q) && QUANTIZE_STRENGTHS.includes(v.s)
+        && QUANTIZE_RANGES.includes(v.r)) boxQ[k] = { q: v.q, s: v.s, r: v.r };
+    }
+  }
+  d.boxQ = boxQ;
   d.raga = Array.isArray(d.raga) && d.raga.length === 7
     ? d.raga.map((f, i) => (i === 0 || i === 4 ? false : !!f)) : null;
   d.tonesOff = Array.isArray(d.tonesOff) && d.tonesOff.length === 12 ? d.tonesOff.map(Boolean) : null;

@@ -65,7 +65,7 @@ import {
   toMM, PAGE_H_MM, PAGE_FIRST_Y, PAGE_NEXT_Y, PAGE_BOT_LIMIT, PAGE_GAP_MM, ROW_GAP_MM,
 } from './config.js';
 import {
-  boxUnits as metreUnits, beatsPerBox, boxesPerRow, groupEdges, groupsOf,
+  boxUnits as metreUnits, beatsPerBox, boxesPerRow, groupEdges, groupsOf, countUnits, tsText,
 } from './timesig.js';
 import {
   ensureBarIds, ensureBarUnits, repeatPairs, resolveMark,
@@ -499,8 +499,8 @@ export function scoreRows(notes = state.notes, bars = state.bars,
       const old = box.entries;
       box.entries = [];
       let at = boxStart;
-      for (const beats of groupsOf()) {
-        for (const sym of alignedSteps(beats * TIME_UNITS_PER_BEAT, 0, SOUND_UNITS)) {
+      for (const counts of groupsOf()) {
+        for (const sym of alignedSteps(counts * countUnits(), 0, SOUND_UNITS)) {
           const units = Math.round(SOUND[sym].dur * TIME_UNITS_PER_BEAT);
           const covers = [...new Set(old
             .filter(e => e.index != null && e.at >= at && e.at < at + units)
@@ -1323,8 +1323,8 @@ function rowSVG(row, hl, at, interactive = true) {
   const gEdges = groupEdges();
   if (gEdges.length) {
     const cap = boxUnits();
-    row.boxes.forEach(b => gEdges.forEach(beat => {
-      const off = beat * TIME_UNITS_PER_BEAT;
+    row.boxes.forEach(b => gEdges.forEach(count => {
+      const off = count * countUnits();
       if (off <= 0 || off >= cap) return;
       // Layout is content-driven, so a group edge is NOT a fraction of the
       // box's width: it belongs in front of the glyph that starts that beat.
@@ -1838,7 +1838,7 @@ export function renderPlayhead() {
 //   K.S.  the tonic the Sa key is set to — pitch is intervallic from it
 //   T.S.  beats per division over the quarter-note they are counted in
 //   Tempo the transport BPM
-const KEY_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+export const KEY_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 export function updateSheetMeta() {
   const set = (id, text) => {
@@ -1846,10 +1846,9 @@ export function updateSheetMeta() {
     if (el) el.textContent = text;
   };
   set('ksVal', KEY_NAMES[(((state.saMidi ?? 60) % 12) + 12) % 12]);
-  // The metre, over 4 — see timesig.js on why there is no denominator to
-  // choose. The tala's NAME and its formula stay in the picker: the printed
-  // header is emblem, rule and tone legend, with metre stated by T.S. alone.
-  set('tsVal', `${beatsPerBox()}/4`);
+  // The tala's NAME and its formula stay in the picker: the printed header is
+  // emblem, rule and tone legend, with metre stated by T.S. alone.
+  set('tsVal', tsText());
   set('tempoVal', String(state.bpm));
 }
 

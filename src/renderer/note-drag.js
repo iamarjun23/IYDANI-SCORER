@@ -20,6 +20,7 @@ import {
   scoreRows, unitAtX, noteY, noteGlyph, restMark, ledgerLines, stemTip, stemPointsDown,
 } from './notation.js';
 import { placeAt, toggleChukki } from './score.js';
+import { addMarkAt } from './texts.js';
 import { pluck, freqOf } from './audio.js';
 
 const CLICK_SLOP = 4;
@@ -201,7 +202,12 @@ function end(e) {
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 0);
   if (d.chukki) { if (d.target != null) toggleChukki(d.target); return; }
-  const t = d.target;
+  drop(d, d.target, e);
+}
+
+// Write what `d` carries at target `t` — shared by a drag's release and an
+// armed palette item's click.
+function drop(d, t, e) {
   if (!t) return;
   if (d.rest) {
     const sd = SOUND[REST_MAP[d.rest] || 'bindu'] || SOUND.bindu;
@@ -224,8 +230,70 @@ function overSheet(e) {
   return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
 }
 
+// CLICK TO PLACE: a click on a palette item arms it, and each click on the
+// sheet then places one, until Esc or a second click on the item. The same
+// target and drop as a drag, so the two can never place differently.
+let armed = null;   // { spec, el }
+
+function setArmed(spec, el) {
+  const same = armed && armed.el === el;
+  armed?.el.classList.remove('armed');
+  armed = same || !spec ? null : { spec, el };
+  armed?.el.classList.add('armed');
+  document.body.classList.toggle('place-mode', !!armed);
+  if (!armed) clear();
+}
+
+function hover(e) {
+  if (!armed || drag || armed.spec.mark || armed.spec.chukki) return;
+  if (!overSheet(e)) { if (ghost) ghost.style.display = 'none'; return; }
+  if (!ghost) {
+    ghost = document.createElement('div');
+    ghost.className = 'note-ghost';
+    ghost.innerHTML = '<span class="art"></span><span class="nm"></span>';
+    document.body.appendChild(ghost);
+  }
+  armed.hov = { ...armed.spec, ...armed.hov, geometry: rowGeometry() };
+  drag = armed.hov;
+  try { show(e, targetAt(e)); } finally { drag = null; }
+}
+
+function placeArmed(e) {
+  const s = armed.spec;
+  if (s.mark) { addMarkAt(e.clientX, e.clientY, s.mark); return; }
+  if (s.chukki) {
+    const g = e.target.closest('#score .glyph[data-src]');
+    if (g && g.dataset.src !== '') toggleChukki(Number(g.dataset.src));
+    return;
+  }
+  drag = { ...s, geometry: rowGeometry() };
+  let t = null;
+  try { t = targetAt(e); } finally { drag = null; }
+  drop(s, t, e);
+}
+
 export function installNoteDrag() {
   const idle = () => !state.tool && !state.playing;
+
+  // Palette clicks arm (a press that moved was a drag and never clicks).
+  const armFrom = (grid, specOf) => document.getElementById(grid).addEventListener('click', e => {
+    const el = e.target.closest('.glyph');
+    const spec = el && specOf(el);
+    if (spec && !state.tool) setArmed(spec, el);
+  });
+  armFrom('soundGrid', el => (el.dataset.chukki ? { chukki: true }
+    : el.dataset.snd ? { sym: el.dataset.snd, head: el.dataset.head } : null));
+  armFrom('restGrid', el => (el.dataset.rest ? { rest: el.dataset.rest } : null));
+  armFrom('markGrid', el => (el.dataset.mark ? { mark: el.dataset.mark } : null));
+  document.querySelector('.sheet').addEventListener('click', e => {
+    if (!armed || state.playing || e.target.closest('.ftext')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    placeArmed(e);
+  }, true);
+  window.addEventListener('pointermove', hover);
+  // A sheet tool takes the staff; the armed item lets go.
+  document.addEventListener('tool:changed', () => { if (state.tool && armed) setArmed(null); });
 
   document.getElementById('soundGrid').addEventListener('pointerdown', e => {
     const el = e.target.closest('[data-snd]');
@@ -267,5 +335,6 @@ export function installNoteDrag() {
   window.addEventListener('pointercancel', () => { drag = null; clear(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && drag) { drag = null; clear(); }
+    else if (e.key === 'Escape' && armed) setArmed(null);
   });
 }

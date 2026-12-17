@@ -85,7 +85,7 @@ function setSys(sys) {
   buildKeyMap();
 }
 
-function setBpm(v) {
+export function setBpm(v) {
   const clamped = Math.min(MAX_BPM, Math.max(MIN_BPM, Math.round(v) || state.bpm));
   state.bpm = clamped;
   document.getElementById('bpmVal').value = clamped;

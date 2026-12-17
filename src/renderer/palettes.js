@@ -3,11 +3,11 @@
 
 import { state } from './state.js';
 import {
-  SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP, SVARA_TONES, SVARAS,
+  SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP, SVARA_TONES, SVARAS, MARKS, markSVG,
 } from './config.js';
 import { repeatGlyphSVG, render } from './notation.js';
 import { glyphTile } from './legend.js';
-import { addRest, deleteRow, connectNotes, setRaga } from './score.js';
+import { deleteRow, connectNotes, setRaga } from './score.js';
 import { setBreakTool, isBreakTool } from './breaks.js';
 import { setRepeatTool, repeatToolState } from './repeats.js';
 import { addTextAt } from './texts.js';
@@ -213,6 +213,13 @@ export function buildPalettes() {
       <span class="nm" data-i18n="${s[1]}">${s[1]}</span>
     </div>`).join('');
 
+  // The 14 expression marks: shown only, no sound. Click one, then the page.
+  document.getElementById('markGrid').innerHTML = Object.entries(MARKS).map(([k, m]) =>
+    `<div class="glyph" data-mark="${k}" title="${m.en} (${m.kn}) — click, then click the page to place it. Esc stops.">
+      <span class="art">${markSVG(k, 24)}</span>
+      <span class="nm">${m.en}</span>
+    </div>`).join('');
+
   // Three repeat types. The glyph shows the LEFT half of the SVG while the
   // tool is waiting for the loop's start and the RIGHT half once it has one;
   // both ends are placed by clicking the sheet, so nothing is written until
@@ -352,11 +359,7 @@ export function buildPalettes() {
     state.sym = el.dataset.snd;
   });
 
-  document.getElementById('restGrid').addEventListener('click', e => {
-    const el = e.target.closest('.glyph');
-    if (!el) return;
-    addRest(el.dataset.rest);
-  });
+  // Rest and expression-mark clicks arm click-to-place: note-drag.js.
 
   document.getElementById('repeatGrid').addEventListener('click', e => {
     const el = e.target.closest('.glyph');

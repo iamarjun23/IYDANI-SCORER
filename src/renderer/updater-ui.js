@@ -97,7 +97,7 @@ function paint() {
   if (!dlg) return;
   const ready = chip.dataset.state === 'ready';
   dlg.querySelector('.upd-status').textContent = ready
-    ? 'Downloaded. Your scores are autosaved; the app restarts in a few seconds.'
+    ? 'Downloaded. Restart now to install it, or it installs the next time you close the app. Your scores are autosaved.'
     : `Downloading… ${percent}%`;
   dlg.querySelector('[data-upd="now"]').disabled = !ready;
 }

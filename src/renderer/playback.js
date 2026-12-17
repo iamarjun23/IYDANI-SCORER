@@ -21,7 +21,10 @@ import {
 import { semiOf } from './config.js';
 import { render, renderPlayhead, expandScore } from './notation.js';
 import { resolveMark } from './repeat-model.js';
-import { clickForBeat, resumeCountAt, stopScheduledClicks, stopDriving } from './metronome.js';
+import {
+  clickForBeat, resumeCountAt, stopScheduledClicks, stopDriving, beatSeconds as clickSeconds,
+} from './metronome.js';
+import { countUnits } from './timesig.js';
 import {
   newClockSender, anchorClockSender, clockSenderRunning, stopClockSender, pumpClockOut,
 } from './midi-clock.js';
@@ -179,9 +182,10 @@ export function startPlay(range = null, seq = null, start = 0) {
   // restarting it at 1 under the middle of a bar.
   // Starting part-way in (a part, or a resume), the count picks up at the next
   // whole beat of the score, so the accent still lands on the division lines.
-  const startBeat = seq[start].at / TIME_UNITS_PER_BEAT;
+  // A click is one COUNT of the time signature (an eighth under 7/8).
+  const startBeat = seq[start].at / countUnits();
   let clickBeat = Math.ceil(startBeat - 1e-9);
-  let clickWhen = when + (clickBeat - startBeat) * beatSeconds(state.bpm);
+  let clickWhen = when + (clickBeat - startBeat) * clickSeconds();
 
   const pump = () => {
     const now = audioNow();
@@ -252,7 +256,7 @@ export function startPlay(range = null, seq = null, start = 0) {
     while (clickWhen < now + SCHEDULE_AHEAD && (next < seq.length || clickWhen < lastBeat)) {
       if (state.metroOn) clickForBeat(clickBeat, clickWhen);
       clickBeat += 1;
-      clickWhen += beatSeconds(state.bpm);
+      clickWhen += clickSeconds();
     }
     // Where the score's count is, for the metronome to carry on from at stop.
     scoreGrid = { at: clickWhen, beat: clickBeat };

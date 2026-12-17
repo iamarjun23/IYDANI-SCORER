@@ -889,6 +889,7 @@
 
     .ihead.sec {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 6px;
       padding: 6px 12px
@@ -939,6 +940,9 @@
       border-radius: 6px;
       cursor: pointer
     }
+
+    /* Its own line under the box header: three selects do not fit beside it. */
+    .sec-q { display: flex; gap: 4px; flex: 1 0 100% }
 
     .sec-quant:disabled {
       opacity: .35;
@@ -2095,6 +2099,11 @@
     }
     .ftext.sel, .ftext[contenteditable="true"] { outline: 1px dashed var(--accent, #2a6); cursor: text; }
     body.text-mode .sheet { cursor: text; }
+    .ftext.fmark { padding: 0; line-height: 0; }
+    /* Armed palette item: the next click on the sheet places it. */
+    body.place-mode .sheet { cursor: crosshair; }
+    .tgrid .glyph.armed { outline: 2px solid var(--accent, #1f6feb); outline-offset: -2px; }
+    #markGrid .nm { font-size: 10px; white-space: nowrap; }
     @media print { .ftext.sel, .ftext[contenteditable="true"] { outline: none !important; } }
 
     /* Both rows the same height, so the table's centre — where .sheet-head
@@ -2161,6 +2170,10 @@
     /* Only the title is typed. Its edit affordance is a caret and a hover tint,
        not a printed rule — a rule under one field and not the other three would
        read as part of the notation. */
+    #ksVal, #tsVal { cursor: pointer }
+
+    #ksVal:hover,
+    #tsVal:hover,
     .metaline .val[contenteditable]:hover,
     .metaline .val[contenteditable]:focus {
       outline: none;
@@ -4095,6 +4108,12 @@
           <div class="tgrid" id="restGrid"></div>
         </div>
         <div class="tsec">
+          <div class="head"><span data-i18n="Expression">Expression</span> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 9l6 6 6-6" />
+            </svg></div>
+          <div class="tgrid" id="markGrid"></div>
+        </div>
+        <div class="tsec">
           <div class="head"><span data-i18n="Repeats">Repeats</span> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M6 9l6 6 6-6" />
             </svg></div>
@@ -4297,20 +4316,20 @@
         <label class="ts-f"><span>Division</span>
           <div class="ts-fr">
             <input id="tsFormula" type="text" maxlength="40" placeholder="3+2+2" autocomplete="off">
-            <select id="tsUnit" title="Count the groups in this symbol">
-              <option value="bindu">bindu</option>
-              <option value="vasu">vasu</option>
-              <option value="praya">praya</option>
-              <option value="danta">danta</option>
+            <select id="tsUnit" title="The bottom number: which note each count is">
+              <option value="2">/2 guru</option>
+              <option value="4">/4 bindu</option>
+              <option value="8">/8 vasu</option>
+              <option value="16">/16 praya</option>
+              <option value="32">/32 danta</option>
             </select>
           </div>
         </label>
         <div class="ts-preview" id="tsPreview"></div>
-        <p class="ts-note">Write the division as its groups counted in the chosen symbol:
-          <b>3+2+2</b> is seven of them, grouped three-two-two. Every group edge draws a
-          lighter divider inside the division and takes a metronome accent. A bindu is
-          always one beat — counting in a smaller symbol just types the same box in a
-          different note value, and a time signature is always printed over 4.</p>
+        <p class="ts-note">Write the top number, 1 to 32, or its groups: <b>3+2+2</b> is
+          seven counts grouped three-two-two. The picker is the bottom number — typing
+          <b>7/8</b> sets it too. The metronome clicks once a count and accents every
+          group edge, which also draws a lighter divider inside the division.</p>
         <div class="ts-foot">
           <button id="tsDelete" type="button" class="ts-del" hidden>Delete</button>
           <span class="ts-sp"></span>

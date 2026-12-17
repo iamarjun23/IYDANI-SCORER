@@ -1,7 +1,7 @@
 import { state } from './state.js';
 import { buildPlaySeq } from './playback.js';
 import { buildMidiFile } from './midi-file.js';
-import { beatsPerBox } from './timesig.js';
+import { countsPerBox, tsDenom } from './timesig.js';
 
 function safeName(title) {
   const clean = String(title || 'untitled')
@@ -18,7 +18,8 @@ export function exportMIDI() {
       bpm: state.bpm,
       saMidi: state.saMidi,
       title: state.title,
-      beatsPerBar: beatsPerBox(),
+      beatsPerBar: countsPerBox(),
+      denom: tsDenom(),
     });
     const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/midi' }));
     const link = document.createElement('a');

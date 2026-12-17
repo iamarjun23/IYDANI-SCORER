@@ -19,6 +19,7 @@ export function saveDoc() {
     tonesOff: state.tonesOff || null,
     texts: state.texts || [],
     boxTakes: state.boxTakes || {},
+    boxQ: state.boxQ || {},
     title: state.title,
     file: state.file,
     preset: state.preset,
@@ -58,6 +59,7 @@ export function loadDoc(i) {
   state.tonesOff = d.tonesOff ?? null;
   state.texts = d.texts;
   state.boxTakes = d.boxTakes;
+  state.boxQ = d.boxQ;
   state.title = d.title;
   state.file = d.file || '';
   state.preset = d.preset;

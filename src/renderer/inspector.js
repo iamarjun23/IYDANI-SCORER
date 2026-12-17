@@ -14,7 +14,7 @@ import {
   STEM_ANCHOR_BELOW, toCM, isFilled,
 } from './config.js';
 import { noteY, stemMetrics, scoreRows } from './notation.js';
-import { boxUnits } from './timesig.js';
+import { boxUnits, countUnits } from './timesig.js';
 import { setNoteDuration } from './score.js';
 import { setSetting } from './settings.js';
 // The section panel is its own module — it is a piano roll with three drag
@@ -54,8 +54,10 @@ export function describeGlyph(d) {
   // reports the box the glyph is actually in.
   const boxCap = boxUnits();
   const box = Math.floor(at / boxCap) + 1;
-  const beatInBox = Math.floor((at % boxCap) / TIME_UNITS_PER_BEAT) + 1;
-  const intoBeat = at % TIME_UNITS_PER_BEAT;
+  // "beat" here is one count of the time signature (an eighth under 7/8).
+  const cu = countUnits();
+  const beatInBox = Math.floor((at % boxCap) / cu) + 1;
+  const intoBeat = (at % boxCap) % cu;
 
   const value = `${beatsLabel(dur)} beat${dur > 1 ? 's' : ''}`;
   const weight = `${units} / ${boxCap} units`;
@@ -87,7 +89,7 @@ export function describeGlyph(d) {
     out += row('Notehead', isM2 ? 'hollow triangle (M2)'
       : filled ? 'filled (goli)' : 'hollow (goli)');
     out += row('Position', `box ${box} · beat ${beatInBox}`
-      + (intoBeat ? ` <span class="dim">+${intoBeat}/${TIME_UNITS_PER_BEAT}</span>` : ''));
+      + (intoBeat ? ` <span class="dim">+${intoBeat}/${cu}</span>` : ''));
     out += row('Staff', `y = ${y} · ${led ? `${led} ledger${led > 1 ? 's' : ''}` : 'no ledger'}`);
     // The stem is measured, not assumed: madhya keeps the fixed 0.54 cm, but
     // mandra and taara stems run back to an anchor beside the magic line, so
@@ -111,7 +113,7 @@ export function describeGlyph(d) {
     out += row('Value', value, 'hi');
     out += row('Weight', weight, 'hi');
     out += row('Position', `box ${box} · beat ${beatInBox}`
-      + (intoBeat ? ` <span class="dim">+${intoBeat}/${TIME_UNITS_PER_BEAT}</span>` : ''));
+      + (intoBeat ? ` <span class="dim">+${intoBeat}/${cu}</span>` : ''));
     out += row('Origin', d.src === ''
       ? 'auto-filled <span class="dim">(not stored)</span>'
       : `written · note ${+d.src + 1}`, 'note');

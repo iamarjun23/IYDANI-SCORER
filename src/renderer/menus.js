@@ -22,7 +22,7 @@ import { l10n } from './i18n.js';
 // 'tala:changed' event this module already listens for, so neither imports
 // the other.
 import { openTimeSigPicker } from './timesig-ui.js';
-import { currentTala } from './timesig.js';
+import { currentTala, tsText } from './timesig.js';
 import { setSetting } from './settings.js';
 import { activityOn, setActivityOn, openActivityFolder } from './activity.js';
 
@@ -75,9 +75,9 @@ function updateTalaLine() {
   // It also carries the name on its face now, which is what lets it sit in
   // the transport group in place of a "Time Signatures" caption.
   const btn = document.getElementById('timeSigBtn');
-  if (btn) btn.title = `Time signature — ${tala.label} (${tala.formula} = ${tala.beats}/4)`;
+  if (btn) btn.title = `Time signature — ${tala.label} (${tala.formula} = ${tsText(tala)})`;
   const lbl = document.getElementById('timeSigLabel');
-  if (lbl) lbl.textContent = `${tala.beats}/4 · ${tala.label}`;
+  if (lbl) lbl.textContent = `${tsText(tala)} · ${tala.label}`;
   const el = document.getElementById('talaLine');
   if (!el) return;
   el.innerHTML = `${tala.label} &nbsp;=&nbsp; (${tala.formula})`;
@@ -232,7 +232,7 @@ export function wireMenus() {
   // zoom + tala buttons in the toolbar
   document.getElementById('zoomBtn').addEventListener('click', openZoomPicker);
   window.addEventListener('resize', () => { if (fitting) fitPage(); });
-  document.getElementById('timeSigBtn').addEventListener('click', openTimeSigPicker);
+  document.getElementById('timeSigBtn').addEventListener('click', () => openTimeSigPicker());
 
   // doc tab change updates the tala line
   document.addEventListener('tala:changed', updateTalaLine);

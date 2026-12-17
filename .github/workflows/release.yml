@@ -72,5 +72,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
-          git log ${prev:+$prev..}"$GITHUB_REF_NAME" --no-merges -n 30 --pretty='- %s' > notes.md
+          git log ${prev:+$prev..}"$GITHUB_REF_NAME" --no-merges -n 30 -E --invert-grep --grep='^(chore|ci|docs|test)[:(]' --pretty='- %s' > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "${GITHUB_REF_NAME#v}" --notes-file notes.md

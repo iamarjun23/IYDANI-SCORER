@@ -29,7 +29,7 @@
 
 import { state } from './state.js';
 import { beatSeconds as tempoBeat } from './config.js';
-import { beatsPerBox, isGroupStart } from './timesig.js';
+import { countsPerBox, tsDenom, isGroupStart } from './timesig.js';
 import { onMetronomeTick, startTakeAt, stopMetronomeEntry } from './score.js';
 import { audioCtx, audioNow, perfTimeForAudio } from './audio.js';
 import { clockSink, sendClockAt, sendClockStart, sendClockStop } from './midi-out.js';
@@ -116,17 +116,17 @@ const sender = newClockSender();
 let offline = null;
 const audio = () => offline || audioCtx();
 
-// One beat, in seconds — the same guarded answer the transport schedules by,
-// so the click and the note cannot be laid on two different tempi.
+// One CLICK, in seconds: one count of the time signature's bottom note — a
+// quarter under /4, an eighth under 7/8 — off the same guarded tempo answer
+// the transport schedules by, so the click and the note cannot disagree.
 export function beatSeconds() {
-  return tempoBeat(state.bpm);
+  return (tempoBeat(state.bpm) * 4) / tsDenom();
 }
 
-// How many beats to a division, from the METRE. Guarded for the same reason:
-// `beat % 0` is NaN, and a NaN beat position is never a group start, so the
-// accent would silently never fire again.
+// How many clicks to a division: the top number. Guarded: `beat % 0` is NaN,
+// and a NaN position is never a group start, so the accent would never fire.
 export function beatsPerCycle() {
-  const b = Math.round(Number(beatsPerBox()) || 0);
+  const b = Math.round(Number(countsPerBox()) || 0);
   return b > 0 ? b : 1;
 }
 
@@ -359,7 +359,8 @@ export function clickForBeat(beat, at) {
 // for as long as there is music, which is the grid startPlay() runs: beat 0 on
 // the first note, and no ticking on over the silence after the last one.
 // Through clickForBeat(), so the file accents exactly as the editor does.
-export function renderClicks(ctx, beat, seconds) {
+export function renderClicks(ctx, quarter, seconds) {
+  const beat = (quarter * 4) / tsDenom();   // one click = one count, not one quarter
   offline = ctx;
   try {
     for (let k = 0; k * beat < seconds - 1e-6; k += 1) clickForBeat(k, k * beat);

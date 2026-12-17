@@ -28,13 +28,15 @@ const isCriticalUpdate = (info) => {
 // The renderer shows it with textContent, so tags are stripped here, not trusted.
 const notesOf = (info) => {
   let n = info?.releaseNotes;
-  if (Array.isArray(n)) n = n.map((x) => x.note).join('\n');
+  // fullChangelog: one entry per version you are behind, newest first.
+  if (Array.isArray(n)) n = n.map((x) => `<p>${x.version}</p>${x.note || ''}`).join('\n');
   return String(n || '')
     .replace(/<li[^>]*>/gi, '\n• ')
     .replace(/<\/(p|h\d|ul|ol)>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/\n\s*\n(?=• )/g, '\n')   // a list's own line breaks are not paragraph gaps
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 };
@@ -171,6 +173,8 @@ function setupAutoUpdater(mainWindow) {
   // On a Mac electron-updater only checks; macDownload() does the rest.
   autoUpdater.autoDownload = !MAC;
   autoUpdater.autoInstallOnAppQuit = !MAC;
+  // Notes for every release since the installed one, not only the newest.
+  autoUpdater.fullChangelog = true;
 
   autoUpdater.on('checking-for-update', () => {
     console.log('Checking for update...');

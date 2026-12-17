@@ -102,21 +102,22 @@ const snap = (u, q = quantum()) => Math.round(u / q) * q;
 // Where a played note ENDS on the staff: its key-up, moved by however far
 // quantize moved its start, then to the danta. Off, nothing is moved and
 // both edges just round to the danta, as before.
-const quantizedEnd = (on, off, q = quantum()) => Math.round(off + qMove(on, q));
+const quantizedEnd = (on, off, q = quantum(), s, r) => Math.round(off + qMove(on, q, s, r));
 // How far quantize moves a raw onset, as Logic's Q-Range and Q-Strength
 // define it: the distance to the nearest grid line; nothing if Range leaves
 // the note out (positive: only notes farther than Range move; negative: only
 // notes within it); and only Strength % of the way. Off moves nothing.
-function qMove(on, q = quantum()) {
+// `s` and `r` default to the Edit menu's; a box's own (state.boxQ) overrides.
+function qMove(on, q = quantum(), s = state.qStrength, r = state.qRange) {
   if (q <= 1) return 0;
   const d = snap(on, q) - on;
-  const r = QUANTIZE_RANGES.includes(state.qRange) ? state.qRange : 0;
+  if (!QUANTIZE_RANGES.includes(r)) r = 0;
   if ((r > 0 && Math.abs(d) <= r) || (r < 0 && Math.abs(d) > -r)) return 0;
-  const s = QUANTIZE_STRENGTHS.includes(state.qStrength) ? state.qStrength : 100;
+  if (!QUANTIZE_STRENGTHS.includes(s)) s = 100;
   return (d * s) / 100;
 }
 // Where a played note STARTS on the staff: moved by quantize, then to the danta.
-const qOn = (on, q = quantum()) => Math.round(on + qMove(on, q));
+const qOn = (on, q = quantum(), s, r) => Math.round(on + qMove(on, q, s, r));
 
 // The shortest single glyph the notation has — a danta, one unit. Derived
 // rather than written as 1 so that adding a shorter SOUND lowers the floor with
@@ -1342,7 +1343,19 @@ function requantizeTake(id) {
 // The division's own span is fixed: a note snapped to its end is cut there.
 // Notes typed rather than played (no take) sit still, and nothing moves past
 // them. One undo; false when nothing moved.
-export function quantizeRange(from, to, q) {
+//
+// `s` and `r` are the box's Strength and Range. The three are kept in
+// state.boxQ[from], so the box shows them and can be re-quantized from the raw
+// takes later, as Logic's region keeps its Q settings.
+// shortcut: keyed by the box's start unit, like boxTakes — an edit that shifts
+// whole boxes leaves the settings on the old position.
+export function quantizeRange(from, to, q, s = state.qStrength, r = state.qRange) {
+  const moved = quantizeNotes(from, to, q, s, r);
+  if (!moved) (state.boxQ ||= {})[from] = { q, s, r };
+  return moved;
+}
+
+function quantizeNotes(from, to, q, s, r) {
   const notes = state.notes;
   const starts = [];
   for (let i = 0, u = 0; i < notes.length; i++) { starts.push(u); u += unitsOfNote(notes[i]); }
@@ -1365,7 +1378,7 @@ export function quantizeRange(from, to, q) {
     const shift = at - n.take.at;
     n.take.on += shift; n.take.from += shift;
     if (n.take.off != null) n.take.off += shift;
-    return { n, on: qOn(n.take.on, q) };
+    return { n, on: qOn(n.take.on, q, s, r) };
   }).filter(Boolean);
   let cursor = starts[first];
   const out = [];
@@ -1375,7 +1388,7 @@ export function quantizeRange(from, to, q) {
     const on = it.fixed ? Math.max(cursor, it.on) : Math.min(Math.max(cursor, it.on), limit - MIN_HOLD_UNITS);
     if (on > cursor) out.push(...padRests(on - cursor, cursor % TIME_UNITS_PER_BEAT));
     const t = it.n.take;
-    let len = it.fixed || t.off == null ? unitsOfNote(it.n) : quantizedEnd(t.on, t.off, q) - on;
+    let len = it.fixed || t.off == null ? unitsOfNote(it.n) : quantizedEnd(t.on, t.off, q, s, r) - on;
     if (!it.fixed && next && t.off >= (next.n.take?.on ?? Infinity)) len = next.on - on;
     if (!it.fixed) len = Math.max(t.min ?? 0, MIN_HOLD_UNITS, Math.min(len, Math.max(MIN_HOLD_UNITS, limit - on)));
     writeUnits(it.n, len);
@@ -1390,6 +1403,9 @@ export function quantizeRange(from, to, q) {
   state.notes = JSON.parse(before);
   pushHist();
   state.notes = after;
+  // After the undo snapshot (it keeps the old settings), before the redraw
+  // (the box panel shows the new ones).
+  (state.boxQ ||= {})[from] = { q, s, r };
   state.preset = null;
   render();
   return true;

@@ -63,9 +63,9 @@ import { state } from './state.js';
 import {
   SCRIPTS, SVARA_LETTER, SVARA_RUNG, TIME_UNITS_PER_BEAT,
   MA_INDEX, SOUND, DOT_MULT, DOTTABLE, SVARA_TONES, TONE_LETTER,
-  isFilled, hasVariant,
+  isFilled, hasVariant, QUANTIZE_STRENGTHS, QUANTIZE_RANGES,
 } from './config.js';
-import { isGroupStart, boxUnits } from './timesig.js';
+import { isGroupStart, boxUnits, countUnits } from './timesig.js';
 import {
   setNoteDuration, setNoteHead, setNotePitch, moveNote, nudgeNote, nudgeRoom,
   copyItem, copySection, paste,
@@ -248,11 +248,11 @@ export function rollModel(box, rows, cap) {
 const pctOf = (u, cap) => (u / cap) * 100;
 
 function rulerHTML(cap) {
-  const beatsN = cap / TIME_UNITS_PER_BEAT;
+  const cu = countUnits();
   let out = '';
-  for (let b = 0; b < beatsN; b += 1) {
+  for (let b = 0; b < cap / cu; b += 1) {
     out += `<span class="roll-tick${isGroupStart(b) ? ' grp' : ''}"`
-      + ` style="left:${pctOf(b * TIME_UNITS_PER_BEAT, cap)}%">${b + 1}</span>`;
+      + ` style="left:${pctOf(b * cu, cap)}%">${b + 1}</span>`;
   }
   return out;
 }
@@ -283,11 +283,12 @@ function gridHTML(lanes, cap) {
   let out = lanes.map((l, i) => `<i class="roll-lane${l.dead ? ' dead' : ''}`
     + `${l.svi === 6 ? ' top' : ''}" data-oct="${l.oct}" style="top:${i * LANE_H}px"></i>`).join('');
   const sub = cap <= 4 * TIME_UNITS_PER_BEAT;
+  const cu = countUnits();
   for (let u = 1; u < cap; u += 1) {
-    const onBeat = u % TIME_UNITS_PER_BEAT === 0;
+    const onBeat = u % cu === 0;
     if (!onBeat && !sub) continue;
     const cls = onBeat
-      ? (isGroupStart(u / TIME_UNITS_PER_BEAT) ? 'roll-beat grp' : 'roll-beat')
+      ? (isGroupStart(u / cu) ? 'roll-beat grp' : 'roll-beat')
       : 'roll-sub';
     out += `<i class="${cls}" style="left:${pctOf(u, cap)}%"></i>`;
   }
@@ -433,19 +434,28 @@ function barHTML(p) {
     + '</div>';
 }
 
-// One-time quantize of this division alone (score.js quantizeRange()). The
-// pick is applied and the menu falls back to its label: it is an action, not
-// a setting, so each division keeps whatever grid it was last given.
+// THIS BOX'S QUANTIZE, as Logic's region Q settings: grid, Strength and
+// Range, kept per box in state.boxQ (score.js quantizeRange()) and applied to
+// the notes played into it from their raw edges, so any of the three can be
+// changed again later — "off" puts the box back as played. A box never set
+// shows the Edit menu's Strength and Range as its starting values.
 const QUANT_PICKS = [[1, 'off — as played'], [2, 'praya ¼'], [4, 'vasu ½'], [8, 'bindu 1'], [16, 'guru 2'], [32, 'Maguru 4']];
-// It uses Edit ▸ Strength and Range, as Logic's region quantize uses the
-// region's Q-Strength and Q-Range; the label shows them when not the default.
-const qExtras = () => (state.qStrength === 100 ? '' : ' · ' + state.qStrength + '%')
-  + (!state.qRange ? '' : ' · ' + (state.qRange > 0 ? '>' : '≤') + Math.abs(state.qRange) + ' danta');
-const quantHTML = played => '<select class="sec-quant" data-act="quant"'
-  + (played ? ' title="Snap where the notes played in this box start to a grid (lengths stay as played). Strength and Range: Edit menu."'
-    : ' disabled title="Nothing played into this box to quantize"')
-  + '><option value="">Quantize…' + qExtras() + '</option>'
-  + QUANT_PICKS.map(([q, l]) => `<option value="${q}">${l}</option>`).join('') + '</select>';
+const STRENGTH_PICKS = QUANTIZE_STRENGTHS.map(s => [s, s + '%']);
+const RANGE_PICKS = QUANTIZE_RANGES.map(r => [r, !r ? 'all notes' : (r > 0 ? '> ' : '≤ ') + Math.abs(r) + ' danta']);
+const opts = (picks, cur) => picks.map(([v, l]) =>
+  '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('');
+const quantHTML = (played, at) => {
+  const cur = state.boxQ?.[at];
+  const off = played ? '' : ' disabled';
+  return '<span class="sec-q" title="'
+    + (played ? 'Quantize this box: grid, Strength, Range. Moves where the notes played here start; kept with the box.'
+      : 'Nothing played into this box to quantize') + '">'
+    + '<select class="sec-quant" data-q="q"' + off + '>'
+    + (cur ? '' : '<option value="" selected>Quantize…</option>') + opts(QUANT_PICKS, cur?.q) + '</select>'
+    + '<select class="sec-quant" data-q="s"' + off + '>' + opts(STRENGTH_PICKS, cur?.s ?? state.qStrength) + '</select>'
+    + '<select class="sec-quant" data-q="r"' + off + '>' + opts(RANGE_PICKS, cur?.r ?? state.qRange) + '</select>'
+    + '</span>';
+};
 
 const stepHTML = (act, at, label, title) =>
   `<button type="button" class="sec-step" data-act="${act}" title="${title}"`
@@ -559,7 +569,7 @@ export function sectionHTML(box, model, cap, nav = {}) {
     + `<span class="sec-lcd">${lcd}</span>`
     + `<button type="button" class="sec-step" data-act="copy" title="${sel ? 'Copy this note (Ctrl+C)' : 'Copy the whole box (Ctrl+C)'}">Copy</button>`
     + '<button type="button" class="sec-step" data-act="paste" title="Paste after the selected note, or into this box (Ctrl+V)">Paste</button>'
-    + quantHTML(written.some(p => state.notes[p.index]?.take)) + '</div>'
+    + quantHTML(written.some(p => state.notes[p.index]?.take), Number(box.at)) + '</div>'
     + takesHTML(Number(box.at))
     + '<div class="iedit"><div class="stime-wrap">'
     + rollHTML(model, Number(box.at), sel)
@@ -636,11 +646,12 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
     b.addEventListener('click', () => dropTake(boxAt, Number(b.dataset.drop))));
   panel.querySelector('.sec-takes [data-keep]')?.addEventListener('click', e =>
     dropTake(boxAt, Number(e.target.dataset.keep), true));
-  panel.querySelector('.sec-quant')?.addEventListener('change', e => {
-    const q = Number(e.target.value);
-    e.target.value = '';
-    if (q && !quantizeRange(boxAt, boxAt + cap, q)) redraw();
-  });
+  // Any of the three re-quantizes the box with all three; no grid yet, no move.
+  panel.querySelectorAll('.sec-quant').forEach(sel => sel.addEventListener('change', () => {
+    const v = k => panel.querySelector('.sec-quant[data-q="' + k + '"]').value;
+    if (v('q') === '') return;
+    if (!quantizeRange(boxAt, boxAt + cap, Number(v('q')), Number(v('s')), Number(v('r')))) redraw();
+  }));
 
   // Everything downstream of a moved note moves with it. A sequence has no room
   // to slide one note through, so this is not decoration — it is what the edit

@@ -11,10 +11,11 @@
 //   Del with one selected       remove it; a box left empty removes itself
 
 import { state } from './state.js';
-import { FONTS } from './config.js';
+import { FONTS, MARKS, markSVG } from './config.js';
 import { pushHist } from './history.js';
 
 const SIZES = [12, 16, 22];
+const MARK_SIZES = [16, 24, 34];
 const layer = () => {
   const sheet = document.querySelector('.sheet');
   let l = sheet.querySelector(':scope > .text-layer');
@@ -46,8 +47,15 @@ export function renderTexts() {
     d.style.top = t.y + 'px';
     d.style.fontSize = SIZES[t.size || 0] + 'px';
     d.style.fontFamily = FONTS.en + ',' + FONTS.kn + ',sans-serif';
-    d.title = 'Drag to move · double-click to edit · right-click for size · Del removes';
-    d.textContent = t.text;
+    if (t.mark) {
+      // A mark is a drawing, not text: no editing, and size picks its height.
+      d.classList.add('fmark');
+      d.title = MARKS[t.mark].en + ' (' + MARKS[t.mark].kn + ') — drag to move · right-click for size · Del removes';
+      d.innerHTML = markSVG(t.mark, MARK_SIZES[t.size || 0]);
+    } else {
+      d.title = 'Drag to move · double-click to edit · right-click for size · Del removes';
+      d.textContent = t.text;
+    }
     wire(d, t);
     l.appendChild(d);
   });
@@ -99,7 +107,7 @@ function wire(d, t) {
     window.addEventListener('pointerup', up);
   });
   d.addEventListener('click', e => e.stopPropagation());
-  d.addEventListener('dblclick', e => { e.stopPropagation(); edit(d, t); });
+  d.addEventListener('dblclick', e => { e.stopPropagation(); if (!t.mark) edit(d, t); });
   d.addEventListener('contextmenu', e => {
     e.preventDefault();
     pushHist();
@@ -120,6 +128,17 @@ export function addTextAt(cx, cy) {
   selected = t;
   renderTexts();
   edit([...layer().children].pop(), t, false);
+}
+
+// An expression mark (config.js MARKS), centred on the click.
+export function addMarkAt(cx, cy, mark) {
+  if (!MARKS[mark] || (state.texts || []).length >= 200) return;
+  const { x, y } = toSheet(cx, cy);
+  pushHist();
+  const half = MARK_SIZES[1] / 2;
+  state.texts = state.texts || [];
+  state.texts.push({ x: Math.round(x - half), y: Math.round(y - half), mark, size: 1 });
+  renderTexts();
 }
 
 export function installTexts() {

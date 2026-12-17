@@ -221,5 +221,6 @@ export function snapshot() {
     tonesOff: state.tonesOff || null,
     texts: state.texts || [],
     boxTakes: state.boxTakes || {},
+    boxQ: state.boxQ || {},
   });
 }

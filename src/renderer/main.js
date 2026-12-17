@@ -4,7 +4,9 @@
 
 import { state, docs, getActiveDoc } from './state.js';
 import { BPM, safeScore } from './config.js';
-import { render } from './notation.js';
+import { render, updateSheetMeta, KEY_NAMES } from './notation.js';
+import { show, hide, pop } from './popover.js';
+import { openTimeSigPicker } from './timesig-ui.js';
 import { updateUndoButtons } from './history.js';
 import { clearBars, loadPreset } from './score.js';
 import { initTones, buildPalettes } from './palettes.js';
@@ -14,7 +16,7 @@ import { loadBinds, applyBinds, saveBinds } from './keybinds.js';
 import { buildTabs, saveDoc, restoreDocs, initAutosave, onFileSaved } from './tabs.js';
 import { setThemeIcon, toggleTheme } from './theme.js';
 import { wireMenus, updateTalaLine, fitPage } from './menus.js';
-import { wireToolbar } from './toolbar.js';
+import { wireToolbar, setBpm } from './toolbar.js';
 import { openLanguagePicker, refreshLanguage } from './language.js';
 import { l10n } from './i18n.js';
 import { installKeyboard } from './keyboard.js';
@@ -153,6 +155,7 @@ function initFileLoader() {
         state.tonesOff = data.tonesOff;
         state.texts = data.texts;
         state.boxTakes = data.boxTakes;
+        state.boxQ = data.boxQ;
         // A file does not carry where somebody was editing it, so the pointer
         // starts clear on the score that has just been opened.
         state.lastBreak = null;
@@ -207,6 +210,38 @@ function initTitleEditor() {
       el.blur();
     }
   });
+}
+
+// Tempo, K.S. and T.S. on the sheet are controls: each one sets the same state
+// its toolbar control does, so the printed header still cannot disagree with it.
+function initSheetMeta() {
+  const tempo = document.getElementById('tempoVal');
+  tempo.contentEditable = 'true';
+  tempo.title = 'Tempo — click and type, Enter to set';
+  tempo.addEventListener('keydown', e => {
+    e.stopPropagation();   // typing digits here must not write notes
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); tempo.blur(); }
+  });
+  tempo.addEventListener('blur', () => setBpm(Number(tempo.textContent.trim())));
+
+  const ks = document.getElementById('ksVal');
+  ks.title = 'Key — the note Sa sounds on. Click to change.';
+  ks.addEventListener('click', () => {
+    const cur = (((state.saMidi ?? 60) % 12) + 12) % 12;
+    show('<div class="ttl">K.S. — Sa is</div>' + KEY_NAMES.map((k, i) =>
+      `<div class="it${i === cur ? ' sel' : ''}" data-k="${i}">${k}</div>`).join(''), ks, 'right');
+    pop().querySelectorAll('[data-k]').forEach(it => it.addEventListener('click', () => {
+      state.saMidi = 60 + Number(it.dataset.k);
+      hide();
+      buildPiano();
+      updateSheetMeta();
+      saveDoc();
+    }));
+  });
+
+  const ts = document.getElementById('tsVal');
+  ts.title = 'Time signature — click to change';
+  ts.addEventListener('click', () => openTimeSigPicker(ts));
 }
 
 function init() {
@@ -273,6 +308,7 @@ function init() {
   initFileLoader();
   installActivity();
   initTitleEditor();
+  initSheetMeta();
 }
 
 init();

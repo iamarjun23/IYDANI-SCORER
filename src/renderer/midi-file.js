@@ -39,6 +39,9 @@ export function buildMidiFile(sequence, options = {}) {
   // additive formula (3+2+2) has no expression in a MIDI time signature; the
   // sum is what a DAW can act on, and it is what the sheet prints as T.S.
   const beatsPerBar = Math.max(1, Math.min(255, Math.round(Number(options.beatsPerBar) || 4)));
+  // The bottom number as MIDI writes it, a power of two: /8 is dd = 3.
+  const denom = [2, 4, 8, 16, 32].includes(options.denom) ? options.denom : 4;
+  const dd = Math.log2(denom);
   const attacks = [];
   let units = 0;
 
@@ -87,9 +90,9 @@ export function buildMidiFile(sequence, options = {}) {
     (microsPerQuarter >>> 16) & 0xff,
     (microsPerQuarter >>> 8) & 0xff,
     microsPerQuarter & 0xff,
-    // nn/2^dd, then MIDI clocks per beat and 32nds per quarter. dd = 2 is the
-    // implied 4; 24 clocks is one click a beat, matching the metronome.
-    0, 0xff, 0x58, 0x04, beatsPerBar, 0x02, 24, 8,
+    // nn/2^dd, then MIDI clocks per click and 32nds per quarter. A click is
+    // one count of the bottom note (96/denom clocks), matching the metronome.
+    0, 0xff, 0x58, 0x04, beatsPerBar, dd, 96 / denom, 8,
     0, 0xc0, 0x00, // Acoustic Grand Piano
   ];
 

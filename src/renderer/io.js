@@ -59,6 +59,7 @@ export function scoreData() {
     tonesOff: state.tonesOff || null,
     texts: state.texts || [],
     boxTakes: state.boxTakes || {},
+    boxQ: state.boxQ || {},
     // The keyboard layout the score was written on.
     keyBinds: binds(),
   };

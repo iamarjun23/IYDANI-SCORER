@@ -35,6 +35,7 @@ function restore(str) {
   state.tonesOff = o.tonesOff ?? null;
   state.texts = o.texts || [];
   state.boxTakes = o.boxTakes || {};
+  state.boxQ = o.boxQ || {};
   // ...and predate the metre being real. Leaving the current one alone is the
   // only safe reading: an undefined key would fall back to CHATUSRA and
   // silently re-bar the score.

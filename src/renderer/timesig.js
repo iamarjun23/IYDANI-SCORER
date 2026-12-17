@@ -6,14 +6,9 @@
 // A time signature is a NAME plus an additive formula — `3+2+2` is seven
 // beats grouped three-two-two. The sum is the division's capacity; the
 // interior group edges are the lighter dividers inside it and the beats the
-// metronome accents, so `4+2` is six clicks with the loud one on 1 and 5. The
-// denominator is not a field: every SOUND duration in config.js is expressed
-// in beats against TIME_UNITS_PER_BEAT, so a bindu is one beat by definition
-// and a denominator would rename the unit without changing a single number.
-// T.S. therefore always prints over 4 — and `6/4` is accepted as a way of
-// WRITING the metre, meaning one group of six, because that is how it is
-// printed back. A denominator other than 4 is refused rather than rounded to
-// one, since printing back a metre nobody typed is worse than saying no.
+// metronome accents, so `4+2` is six clicks with the loud one on 1 and 5.
+// The groups count the BOTTOM number's note (`denom`, see TS_DENOMS), as in
+// Logic: 7/8 is seven eighth-note clicks in a box 3.5 bindus long.
 //
 // The four Carnatic talas plus CHATUSRA are builtins and cannot be edited or
 // deleted — saved documents name them by key, so removing one would break
@@ -27,7 +22,7 @@
 
 import { state } from './state.js';
 import {
-  TALAS, BOX_CAPACITY, TIME_UNITS_PER_BEAT, MAX_TS_BEATS, MAX_TS_GROUPS, SOUND,
+  TALAS, BOX_CAPACITY, TIME_UNITS_PER_BEAT, MAX_TS_BEATS, MAX_TS_GROUPS,
   BOXES_PER_ROW, USABLE_W, MIN_BEAT_W,
 } from './config.js';
 
@@ -38,131 +33,86 @@ let customs = {};
 
 // ---- parsing -------------------------------------------------------------
 
-// The denominator this app counts in, and the only one a formula may name.
-// See the note at the top: every SOUND duration is expressed in beats, so a
-// bindu is one beat by definition and T.S. always prints over 4. Accepting
-// `6/8` would mean printing it back as `6/4`, which is a metre the user did
-// not type — so it is refused with a reason instead.
-export const TS_DENOM = 4;
+// THE BOTTOM NUMBER, as in Logic: 2, 4, 8, 16 or 32. Groups are COUNTS of
+// that note — 7/8 is seven eighths, 3+2+2/8 three-two-two of them — and the
+// metronome clicks once a count. Tempo stays in quarter notes (a bindu), so a
+// count is 4/denom bindus: an eighth is a vasu, a 16th a praya, a 32nd a
+// danta (one timing unit, the finest the staff has), a half a guru.
+export const TS_DENOMS = [2, 4, 8, 16, 32];
+// The top number a time signature may be given, Logic's 1..32. A file or saved
+// metre from before this rule (up to MAX_TS_BEATS) still loads.
+export const MAX_TS_TOP = 32;
 
-// Which symbol a formula's numbers are counted in. A group is always stored
-// and printed as BEATS — a bindu is one beat by definition, see above — but
-// typing the box you want is easier in whatever symbol you're about to write
-// there, so the dialog offers a unit picker and this table is the only place
-// that says how many beats each one is worth. Values come straight off
-// SOUND so this can never drift from what the symbol actually plays as.
-export const TS_UNITS = ['bindu', 'vasu', 'praya', 'danta'];
-export function unitBeats(unit) {
-  return SOUND[unit] ? SOUND[unit].dur : 1;
-}
-
-// '3+2+2' -> [3,2,2]. Spaces, commas and hyphens are accepted as separators
-// because people type all three; anything else, a zero, a fraction or a sum
-// past the sanity bound gives null, which is what the dialog reports as an
-// invalid formula rather than silently writing a metre nobody asked for.
-//
-// A conventional time signature is accepted as well — `6/4` is the same metre
-// as `6`, one group of six beats — because that is how most people write one
-// down, and the T.S. field on the sheet prints it back in exactly that form.
-// The denominator carries no information here, so it is checked rather than
-// read: only /4 is a metre, and anything else is an error with a sentence.
-// A trailing `/4` is only meaningful in bindu — the unit picker already says
-// what a bare number counts, so `6/4` under a different unit is refused
-// rather than silently reinterpreted.
-//
-// `unit` (default 'bindu') is what each number COUNTS IN. Every group is
-// converted to beats via `unitBeats(unit)` before anything downstream ever
-// sees it, so groupEdges/accents/box-capacity stay in beats unchanged — the
-// unit is purely how you'd rather type the box, not a second stored form. A
-// count that doesn't land on a whole beat (5 dantas, say) is refused: this
-// app only accents on whole-beat edges, so a fractional beat has nowhere to
-// go.
-export function parseFormula(text, unit = 'bindu') {
+// '3+2+2/8' -> { groups: [3,2,2], denom: 8 }. Spaces, commas and hyphens
+// separate groups; a trailing /d names the bottom number and wins over
+// `denom` (the dialog's picker). Anything else, a zero, a fraction, a bottom
+// number not in TS_DENOMS or a top past `max` gives null — the dialog says why
+// with formulaError() rather than writing a metre nobody asked for.
+export function parseMetre(text, denom = 4, max = MAX_TS_TOP) {
   let raw = String(text == null ? '' : text).trim();
   if (!raw) return null;
+  let d = Number(denom);
   const over = raw.match(/\/\s*(\d+)\s*$/);
   if (over) {
-    if (unit !== 'bindu' || Number(over[1]) !== TS_DENOM) return null;
+    d = Number(over[1]);
     raw = raw.slice(0, over.index).trim();
-    if (!raw) return null;
   }
+  if (!TS_DENOMS.includes(d) || !raw) return null;
   const parts = raw.split(/[+,\-\s]+/).filter(Boolean);
   if (!parts.length || parts.length > MAX_TS_GROUPS) return null;
-  const factor = unitBeats(unit);
-  const groups = [];
-  for (const p of parts) {
-    if (!/^\d+$/.test(p)) return null;
-    const n = Number(p);
-    if (!Number.isInteger(n) || n < 1) return null;
-    const beats = n * factor;
-    if (!Number.isInteger(beats) || beats < 1) return null;
-    groups.push(beats);
-  }
-  const beats = groups.reduce((a, b) => a + b, 0);
-  if (beats < 1 || beats > MAX_TS_BEATS) return null;
-  return groups;
+  if (!parts.every(p => /^\d+$/.test(p) && Number(p) >= 1)) return null;
+  const groups = parts.map(Number);
+  const top = beatsOf(groups);
+  return top >= 1 && top <= max ? { groups, denom: d } : null;
+}
+
+// Just the groups, for callers that only need the counts.
+export function parseFormula(text, denom = 4, max = MAX_TS_TOP) {
+  return parseMetre(text, denom, max)?.groups ?? null;
 }
 
 export function formulaOf(groups) {
   return (groups || []).join('+');
 }
 
+// The top number: how many counts a division holds.
 export function beatsOf(groups) {
   return (groups || []).reduce((a, b) => a + b, 0);
 }
 
 // Why a formula did not parse, as a sentence for the dialog, or null when it
-// did. It lives here rather than in the dialog so the rules are stated once —
-// a second copy of "only /4" in the UI would be free to drift from the one
-// parseFormula() actually enforces.
-export function formulaError(text, unit = 'bindu') {
+// did. Lives beside the parser so the two cannot disagree.
+export function formulaError(text, denom = 4) {
   const raw = String(text == null ? '' : text).trim();
-  const uLabel = unit === 'bindu' ? 'beats' : `${unit}s`;
-  if (!raw) {
-    return unit === 'bindu'
-      ? 'Write the division as beats joined by + (3+2+2), or as a time signature (6/4).'
-      : `Write the division as ${uLabel} joined by + (e.g. 3+2+2).`;
-  }
+  if (!raw) return 'Write the division as counts joined by + (3+2+2), or as a time signature (7/8).';
   const over = raw.match(/\/\s*(\d+)\s*$/);
-  if (over) {
-    if (unit !== 'bindu') {
-      return `A "/${over[1]}" only makes sense counting in bindu — switch the unit to`
-        + ` bindu, or drop the /${over[1]} and write the count in ${uLabel}.`;
-    }
-    if (Number(over[1]) !== TS_DENOM) {
-      return `Only /${TS_DENOM} is supported — every duration here is counted in beats.`
-        + ` Write ${raw.slice(0, over.index).trim() || '6'}/${TS_DENOM}, or the groups as 3+2+2.`;
-    }
+  if (over && !TS_DENOMS.includes(Number(over[1]))) {
+    return `The bottom number must be ${TS_DENOMS.join(', ')} — /${over[1]} is not a note value.`;
   }
-  if (parseFormula(raw, unit)) return null;
-  if (unit !== 'bindu') {
-    const factor = unitBeats(unit);
-    const perBeat = Math.round(1 / factor);
-    return `Each group must land on a whole beat — a beat is ${perBeat} ${unit}${perBeat === 1 ? '' : 's'},`
-      + ` so write ${uLabel} in multiples of ${perBeat} (e.g. ${perBeat}+${perBeat}+${perBeat}).`;
-  }
-  return `Write the division as whole numbers joined by + (3+2+2), or as a time`
-    + ` signature over ${TS_DENOM} (6/${TS_DENOM}). At most ${MAX_TS_BEATS} beats.`;
+  if (parseMetre(raw, denom)) return null;
+  return 'Write whole numbers joined by + (3+2+2), or a time signature (7/8).'
+    + ` The top number is 1 to ${MAX_TS_TOP}.`;
 }
 
 // Accept a definition from anywhere — the registry, localStorage, a loaded
 // document — and give back a complete one, or null if it cannot be trusted.
 // The formula is the source of truth: `beats` is always recomputed from it, so
 // a hand-edited file cannot claim a length its own groups do not add up to.
+// No `denom` (every file from before the bottom number existed) means /4.
 export function normaliseTala(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const groups = Array.isArray(raw.groups) && raw.groups.length
-    ? parseFormula(formulaOf(raw.groups))
-    : parseFormula(raw.formula);
-  if (!groups) return null;
+  const m = parseMetre(Array.isArray(raw.groups) && raw.groups.length ? formulaOf(raw.groups) : raw.formula,
+    raw.denom ?? 4, MAX_TS_BEATS);
+  if (!m) return null;
   const key = String(raw.key || '').trim();
-  const label = String(raw.label || '').trim() || formulaOf(groups);
+  const label = String(raw.label || '').trim() || formulaOf(m.groups);
   return {
     key: key || null,
     label,
-    formula: formulaOf(groups),
-    beats: beatsOf(groups),
-    groups,
+    formula: formulaOf(m.groups),
+    denom: m.denom,
+    beats: beatsOf(m.groups),
+    groups: m.groups,
     custom: true,
   };
 }
@@ -180,15 +130,15 @@ export function isCustom(key) {
 // Builtins first, in their declared order, then customs in creation order.
 export function allTalas() {
   const out = {};
-  for (const k of Object.keys(TALAS)) out[k] = { ...TALAS[k], key: k, custom: false };
-  for (const k of Object.keys(customs)) out[k] = { ...customs[k], key: k, custom: true };
+  for (const k of Object.keys(TALAS)) out[k] = { denom: 4, ...TALAS[k], key: k, custom: false };
+  for (const k of Object.keys(customs)) out[k] = { denom: 4, ...customs[k], key: k, custom: true };
   return out;
 }
 
 export function talaDef(key) {
   const all = allTalas();
   return all[key] || all.chatusra || {
-    key: 'chatusra', label: 'CHATUSRA', formula: String(BOX_CAPACITY),
+    key: 'chatusra', label: 'CHATUSRA', formula: String(BOX_CAPACITY), denom: 4,
     beats: BOX_CAPACITY, groups: [BOX_CAPACITY], custom: false,
   };
 }
@@ -197,13 +147,31 @@ export function currentTala() {
   return talaDef(state.tala);
 }
 
-// What every consumer actually wants.
-export function beatsPerBox() {
+// The bottom number, and one count of it in timing units (32nd = 1, quarter = 8).
+export function tsDenom() {
+  return currentTala().denom || 4;
+}
+export function countUnits() {
+  return (TIME_UNITS_PER_BEAT * 4) / tsDenom();
+}
+
+// The top number: counts (metronome clicks) in a division.
+export function countsPerBox() {
   return currentTala().beats;
 }
 
+// A division in quarter-note beats — fractional for 7/8 (3.5).
+export function beatsPerBox() {
+  return (countsPerBox() * 4) / tsDenom();
+}
+
 export function boxUnits() {
-  return beatsPerBox() * TIME_UNITS_PER_BEAT;
+  return countsPerBox() * countUnits();
+}
+
+// How the sheet and the toolbar print the metre.
+export function tsText(def = currentTala()) {
+  return `${def.beats}/${def.denom || 4}`;
 }
 
 // How many divisions a row of the staff holds under this metre.
@@ -271,8 +239,8 @@ function keyFor(label) {
   return key;
 }
 
-export function addTala({ label, formula }) {
-  const def = normaliseTala({ label, formula });
+export function addTala({ label, formula, denom }) {
+  const def = normaliseTala({ label, formula, denom });
   if (!def) return null;
   const key = keyFor(def.label);
   customs[key] = { ...def, key };
@@ -282,9 +250,9 @@ export function addTala({ label, formula }) {
 
 // Editing a metre in use re-renders the score under it, which the caller does;
 // nothing here touches state beyond the registry.
-export function updateTala(key, { label, formula }) {
+export function updateTala(key, { label, formula, denom }) {
   if (!isCustom(key)) return null;
-  const def = normaliseTala({ label, formula, key });
+  const def = normaliseTala({ label, formula, denom, key });
   if (!def) return null;
   customs[key] = { ...def, key };
   saveTalas();
@@ -323,6 +291,7 @@ export function talaForSave(key = state.tala) {
     key: def.key || key,
     label: def.label,
     formula: def.formula,
+    denom: def.denom || 4,
     groups: def.groups.slice(),
   };
 }

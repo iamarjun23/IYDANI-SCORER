@@ -20,16 +20,13 @@ import { show, hide, pop } from './popover.js';
 import { render } from './notation.js';
 import { pushHist } from './history.js';
 import {
-  allTalas, talaDef, parseFormula, formulaError, beatsOf, formulaOf,
+  allTalas, talaDef, parseMetre, formulaError, beatsOf, formulaOf, tsText,
   addTala, updateTala, removeTala, isCustom,
 } from './timesig.js';
 
-// The formula is always TYPED in one symbol at a time (the tsUnit picker),
-// but always STORED in beats — parseFormula() does that conversion, so the
-// only place the unit matters is reading the field and reporting on it.
-function currentUnit() {
-  const sel = el('tsUnit');
-  return sel ? sel.value : 'bindu';
+// The bottom number picker (tsUnit). A `/d` typed in the formula wins over it.
+function currentDenom() {
+  return Number(el('tsUnit')?.value) || 4;
 }
 
 // Which custom metre the dialog is editing, or null when it is making a new
@@ -65,11 +62,10 @@ function rowHtml(def) {
   // The formula is shown beside the name, and the beat count after it, so the
   // list says both what the metre is called and how long a division is.
   return `<div class="it ts-it${sel}" data-t="${def.key}">${def.label}`
-    + `<span class="sc">${def.formula} · ${def.beats}/4</span>${tools}</div>`;
+    + `<span class="sc">${def.formula} · ${tsText(def)}</span>${tools}</div>`;
 }
 
-export function openTimeSigPicker() {
-  const anchor = el('timeSigBtn');
+export function openTimeSigPicker(anchor = el('timeSigBtn')) {
   const defs = Object.values(allTalas());
   const html = '<div class="ttl">Time Signature</div>'
     + defs.map(rowHtml).join('')
@@ -130,20 +126,19 @@ function updatePreview() {
   const save = el('tsSave');
   if (!out) return;
   const text = el('tsFormula').value;
-  const unit = currentUnit();
-  const groups = parseFormula(text, unit);
-  if (!groups) {
+  const m = parseMetre(text, currentDenom());
+  if (!m) {
     out.className = 'ts-preview bad';
     // timesig.js says WHY, so the dialog cannot describe a rule the parser
-    // does not enforce — `6/8` gets its own sentence rather than the generic
-    // hint, which reads as if the whole line were gibberish.
-    out.textContent = formulaError(text, unit);
+    // does not enforce.
+    out.textContent = formulaError(text, currentDenom());
     if (save) save.disabled = true;
     return;
   }
+  const { groups, denom } = m;
   const beats = beatsOf(groups);
   const edges = groups.length > 1
-    ? ` · group edges after beat ${groups.slice(0, -1)
+    ? ` · group edges after count ${groups.slice(0, -1)
         .reduce((acc, g) => { acc.push((acc.length ? acc[acc.length - 1] : 0) + g); return acc; }, [])
         .join(', ')}`
     : ' · no interior groups';
@@ -152,9 +147,9 @@ function updatePreview() {
   // press Save that tells you how many times the metronome will tick, and how
   // the formula will be heard.
   const beat1 = accentBeats(groups);
-  out.textContent = `${beats}/4 — a division holds ${beats} beat${beats === 1 ? '' : 's'}`
+  out.textContent = `${beats}/${denom} — a division holds ${beats} count${beats === 1 ? '' : 's'}`
     + ` as ${formulaOf(groups)}${edges}. The metronome ticks ${beats} times a cycle,`
-    + ` accented on beat${beat1.length === 1 ? '' : 's'} ${beat1.join(', ')}.`;
+    + ` accented on count${beat1.length === 1 ? '' : 's'} ${beat1.join(', ')}.`;
   if (save) save.disabled = false;
 }
 
@@ -166,11 +161,7 @@ export function openTimeSigDialog(key) {
   el('tsDlgTitle').textContent = editing ? 'Edit Time Signature' : 'New Time Signature';
   el('tsName').value = def ? def.label : '';
   el('tsFormula').value = def ? def.formula : '';
-  // The stored formula is always beats, so re-opening one for editing shows
-  // it in bindu regardless of what unit it was originally typed in — there
-  // is nothing that remembers that choice, and beats is the unit it will
-  // read back correctly in.
-  el('tsUnit').value = 'bindu';
+  el('tsUnit').value = String(def?.denom || 4);
   el('tsDelete').hidden = !editing;
   updatePreview();
   overlay.hidden = false;
@@ -185,16 +176,10 @@ export function closeTimeSigDialog() {
 
 function commit() {
   const label = el('tsName').value.trim();
-  const unit = currentUnit();
-  const groups = parseFormula(el('tsFormula').value, unit);
-  if (!groups) { updatePreview(); return; }
-  // addTala/updateTala — and the registry they write to — only ever store a
-  // formula in beats, same as a saved file: convert here, once, rather than
-  // teaching the registry a unit it would then have to persist and reload.
-  const formula = formulaOf(groups);
-  const key = editing
-    ? updateTala(editing, { label, formula })
-    : addTala({ label, formula });
+  const m = parseMetre(el('tsFormula').value, currentDenom());
+  if (!m) { updatePreview(); return; }
+  const metre = { label, formula: formulaOf(m.groups), denom: m.denom };
+  const key = editing ? updateTala(editing, metre) : addTala(metre);
   if (!key) { updatePreview(); return; }
   closeTimeSigDialog();
   // Making one selects it; editing the one in use re-lays the score under it.
