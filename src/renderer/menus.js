@@ -77,7 +77,7 @@ function updateTalaLine() {
   const btn = document.getElementById('timeSigBtn');
   if (btn) btn.title = `Time signature — ${tala.label} (${tala.formula} = ${tsText(tala)})`;
   const lbl = document.getElementById('timeSigLabel');
-  if (lbl) lbl.textContent = `${tsText(tala)} · ${tala.label}`;
+  if (lbl) lbl.textContent = tala.label === tsText(tala) ? tala.label : `${tsText(tala)} · ${tala.label}`;
   const el = document.getElementById('talaLine');
   if (!el) return;
   el.innerHTML = `${tala.label} &nbsp;=&nbsp; (${tala.formula})`;

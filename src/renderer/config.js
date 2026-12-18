@@ -595,6 +595,24 @@ export const TALAS = {
   rupaka:   { label: 'RUPAKA TALA',  formula: '4+2',  beats: 6, groups: [4, 2] },
   khanda:   { label: 'KHANDA CHAPU', formula: '4+1',  beats: 5, groups: [4, 1] },
   misra:    { label: 'MISRA CHAPU',  formula: '4+3',  beats: 7, groups: [4, 3] },
+  // The Western signatures Logic's time-signature menu offers. Compound /8
+  // metres group in threes, as Logic beams and accents them.
+  'ts-1-4':  { label: '1/4',  formula: '1',       beats: 1,  denom: 4, groups: [1],          western: true },
+  'ts-2-4':  { label: '2/4',  formula: '2',       beats: 2,  denom: 4, groups: [2],          western: true },
+  'ts-3-4':  { label: '3/4',  formula: '3',       beats: 3,  denom: 4, groups: [3],          western: true },
+  'ts-4-4':  { label: '4/4',  formula: '4',       beats: 4,  denom: 4, groups: [4],          western: true },
+  'ts-5-4':  { label: '5/4',  formula: '5',       beats: 5,  denom: 4, groups: [5],          western: true },
+  'ts-6-4':  { label: '6/4',  formula: '6',       beats: 6,  denom: 4, groups: [6],          western: true },
+  'ts-7-4':  { label: '7/4',  formula: '7',       beats: 7,  denom: 4, groups: [7],          western: true },
+  'ts-2-2':  { label: '2/2',  formula: '2',       beats: 2,  denom: 2, groups: [2],          western: true },
+  'ts-3-2':  { label: '3/2',  formula: '3',       beats: 3,  denom: 2, groups: [3],          western: true },
+  'ts-4-2':  { label: '4/2',  formula: '4',       beats: 4,  denom: 2, groups: [4],          western: true },
+  'ts-3-8':  { label: '3/8',  formula: '3',       beats: 3,  denom: 8, groups: [3],          western: true },
+  'ts-5-8':  { label: '5/8',  formula: '3+2',     beats: 5,  denom: 8, groups: [3, 2],       western: true },
+  'ts-6-8':  { label: '6/8',  formula: '3+3',     beats: 6,  denom: 8, groups: [3, 3],       western: true },
+  'ts-7-8':  { label: '7/8',  formula: '2+2+3',   beats: 7,  denom: 8, groups: [2, 2, 3],    western: true },
+  'ts-9-8':  { label: '9/8',  formula: '3+3+3',   beats: 9,  denom: 8, groups: [3, 3, 3],    western: true },
+  'ts-12-8': { label: '12/8', formula: '3+3+3+3', beats: 12, denom: 8, groups: [3, 3, 3, 3], western: true },
 };
 
 // Sanity bounds for a custom metre. A division wider than the staff is not

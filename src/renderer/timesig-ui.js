@@ -67,8 +67,9 @@ function rowHtml(def) {
 
 export function openTimeSigPicker(anchor = el('timeSigBtn')) {
   const defs = Object.values(allTalas());
+  const firstWestern = defs.find(d => d.western);
   const html = '<div class="ttl">Time Signature</div>'
-    + defs.map(rowHtml).join('')
+    + defs.map(d => (d === firstWestern ? '<div class="hr"></div><div class="ttl">Western</div>' : '') + rowHtml(d)).join('')
     + '<div class="hr"></div>'
     + '<div class="it" data-tsnew="1">＋ New time signature…</div>';
   show(html, anchor, 'right');
