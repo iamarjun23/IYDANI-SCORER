@@ -149,15 +149,16 @@ export function initTones() {
 
 // A repeat glyph ARMS the tool rather than inserting anything: the pair is
 // then placed on the sheet by two clicks, the way the Break tool is armed and
-// then aimed. Clicking the armed glyph again puts the tool away, and clicking
-// a different count re-arms at that count.
+// then aimed. A double click puts the tool away, and clicking a different count
+// re-arms at that count.
 //
 // The button is the tool's own display. It shows the LEFT half of the brace
 // while the tool is waiting for the loop's start and the RIGHT half once that
 // has been picked, so the glyph under the pointer is the end being placed.
-function armRepeat(count) {
+function armRepeat(count, on) {
   const st = repeatToolState();
-  setRepeatTool(!(st.on && st.count === count), count);
+  if (on && st.on && st.count === count) return;   // keeps a start already picked
+  setRepeatTool(on, count);
 }
 
 function syncRepeat(el, count) {
@@ -170,7 +171,7 @@ function syncRepeat(el, count) {
   el.title = armed
     ? (kind === 'open'
       ? `Repeat ×${count} — click the note the loop starts on`
-      : `Repeat ×${count} — now click the note it ends on (Esc to cancel)`)
+      : `Repeat ×${count} — now click the note it ends on (double-click or Esc to cancel)`)
     : `Repeat ×${count} — click here, then click the sheet where the loop`
       + ' starts and where it ends';
   // Redrawn when the tool moves from the loop's start to its end, not
@@ -244,7 +245,7 @@ export function buildPalettes() {
 
   // The 14 expression marks: shown only, no sound. Click one, then the page.
   document.getElementById('markGrid').innerHTML = Object.entries(MARKS).map(([k, m]) =>
-    `<div class="glyph" data-mark="${k}" title="${m.en} (${m.kn}) — click, then click the page to place it. Esc stops.">
+    `<div class="glyph" data-mark="${k}" title="${m.en} (${m.kn}) — click, then click the page to place it. Double-click to stop.">
       <span class="art">${markSVG(k, 24)}</span>
       <span class="nm">${m.en}</span>
     </div>`).join('');
@@ -274,19 +275,19 @@ export function buildPalettes() {
   // Layout tools act on the SHEET rather than on the score: arming Break and
   // clicking a division moves it, and everything after it, onto a new row.
   document.getElementById('layoutGrid').innerHTML =
-    `<div class="glyph" data-tool="break" title="Break — click a division on the sheet to move it, and everything after it, down to a new row. The break you worked on last is marked on the staff: nudge it with ←/→, drag its ↵ badge to move it, click that badge to remove it.">
+    `<div class="glyph" data-tool="break" title="Break — click a division on the sheet to move it, and everything after it, down to a new row. The break you worked on last is marked on the staff: nudge it with ←/→, drag its ↵ badge to move it, click that badge to remove it. Double-click to turn it off.">
       <span class="art">${breakGlyph()}</span>
       <span class="nm" data-i18n="Break">Break</span>
     </div>
-    <div class="glyph" data-tool="newrow" title="New row — click to turn on, then left-click the sheet to add an empty row, right-click the sheet to remove one. Right-click this button (or Esc) to turn it off.">
+    <div class="glyph" data-tool="newrow" title="New row — click to turn on, then left-click the sheet to add an empty row, right-click the sheet to remove one. Double-click (or Esc) to turn it off.">
       <span class="art">${newRowGlyph()}</span>
       <span class="nm" data-i18n="New row">New row</span>
     </div>
-    <div class="glyph" data-tool="delrow" title="Delete row — click this, then click a row on the sheet to delete it and its notes; the music after moves up. Stays on until you click it again (or Esc).">
+    <div class="glyph" data-tool="delrow" title="Delete row — click this, then click a row on the sheet to delete it and its notes; the music after moves up. Double-click (or Esc) to turn it off.">
       <span class="art">${delRowGlyph()}</span>
       <span class="nm" data-i18n="Delete row">Delete row</span>
     </div>
-    <div class="glyph" data-tool="connect" title="Connect — click this, then drag from one note to another (or click one, then the other) to join them with an arc. Near a note is close enough. Same note = a tie (plays as one held note); different notes = a slur. Do it again on the same two to take the arc off. Esc turns it off.">
+    <div class="glyph" data-tool="connect" title="Connect — click this, then drag from one note to another (or click one, then the other) to join them with an arc. Near a note is close enough. Same note = a tie (plays as one held note); different notes = a slur. Do it again on the same two to take the arc off. Double-click (or Esc) to turn it off.">
       <span class="art">${connectGlyph()}</span>
       <span class="nm" data-i18n="Connect">Connect</span>
     </div>
@@ -300,13 +301,20 @@ export function buildPalettes() {
   document.getElementById('layoutGrid').addEventListener('click', e => {
     const el = e.target.closest('.glyph');
     if (!el) return;
-    const t = el.dataset.tool;
-    if (t === 'newrow') return setSheetTool('newrow', true);   // off is a right-click
-    if (t === 'delrow' || t === 'connect' || t === 'text') return setSheetTool(t, state.tool !== t);
-    setBreakTool(!isBreakTool());
+    // One click arms, a double click puts away: the rule for every palette tile.
+    const t = el.dataset.tool, on = e.detail < 2;
+    if (t !== 'break') return setSheetTool(t, on);
+    setBreakTool(on);
     syncLayout();
   });
-  // Right-click on New row puts it away.
+  // The second click of a double on the sheet puts the armed tool away instead of
+  // using it again: with Delete row on it took the row that had just moved up.
+  document.querySelector('.sheet').addEventListener('click', e => {
+    if (e.detail < 2 || !state.tool) return;
+    e.stopImmediatePropagation();
+    setBreakTool(false);   // clears whichever tool is armed
+  }, true);
+  // Right-click on New row puts it away too.
   document.getElementById('layoutGrid').addEventListener('contextmenu', e => {
     if (!e.target.closest('.glyph[data-tool="newrow"]')) return;
     e.preventDefault();
@@ -430,7 +438,7 @@ export function buildPalettes() {
   document.getElementById('repeatGrid').addEventListener('click', e => {
     const el = e.target.closest('.glyph');
     if (!el) return;
-    armRepeat(+el.dataset.rcount);
+    armRepeat(+el.dataset.rcount, e.detail < 2);
   });
 
   // The tool reports itself - armed, disarmed, and which end it is waiting

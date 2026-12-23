@@ -23,7 +23,7 @@ import { setSetting } from './settings.js';
 // inspector -> section, never back.
 import {
   beatsLabel, SYM_LABEL, STHAYI, rollModel, sectionHTML, wireSection, sectionBusy,
-  selectNote, selectedNoteIndex, pasteTarget, recHTML, recordBox,
+  selectNote, selectedIndexes,
 } from './section.js';
 
 function ledgersOf(y) {
@@ -191,9 +191,9 @@ export function installInspector() {
   // one Alt+↑/↓ will move. Every glyph of it: a note split across a division
   // line is one note drawn twice.
   const markNote = () => {
-    const i = String(selectedNoteIndex());
+    const on = selectedIndexes().map(String);
     document.querySelectorAll('#score .glyph[data-src]')
-      .forEach(g => g.classList.toggle('sel', g.dataset.src === i));
+      .forEach(g => g.classList.toggle('sel', on.includes(g.dataset.src)));
   };
 
   const clear = () => {
@@ -210,14 +210,6 @@ export function installInspector() {
     const rows = scoreRows(state.recView?.() || state.notes);   // recording: the live pass, as the sheet
     const box = boxAtUnit(rows, at);
     if (!box) { selAt = null; panel.innerHTML = EMPTY; return; }
-    if (!box.entries.length) {
-      selAt = Number(at);
-      pasteTarget(selAt);
-      panel.innerHTML = '<div class="iempty sec-empty">Empty section. Press Ctrl+V to paste'
-        + ' a copied note or section here, or record into it: ' + recHTML() + '</div>';
-      panel.querySelector('.sec-rec').addEventListener('click', () => recordBox(selAt));
-      return;
-    }
     selAt = Number(at);
     const cap = boxUnits();
     const model = rollModel(box, rows, cap);
@@ -234,7 +226,7 @@ export function installInspector() {
     panel.innerHTML = sectionHTML(box, model, cap,
       { prev: atOf(boxes[k - 1]), next: atOf(boxes[k + 1]) });
     wireSection(panel, model, Number(box.at), cap, () => openSection(selAt),
-      to => { clear(); selEnd = null; openSection(to); syncRange(); });
+      to => { clear(); selectNote(null); selEnd = null; openSection(to); syncRange(); });
     if (act) panel.querySelector('[data-act="' + act + '"]')?.focus();
     markNote();
   };

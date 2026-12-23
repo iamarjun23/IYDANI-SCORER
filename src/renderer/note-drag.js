@@ -13,14 +13,16 @@
 
 import { state } from './state.js';
 import {
-  VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, SOUND, REST_MAP, DNR_GEOM,
+  VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, TIME_UNITS_PER_BEAT, SOUND, REST_MAP, DNR_GEOM,
   SVARAS, SCRIPTS, TONE_LETTER, NOTE_GEOM, semiOf, hasVariant, isFilled, scaleFilled,
 } from './config.js';
 import {
   scoreRows, unitAtX, headY, drawNote, isDNR, restMark, ledgerLines,
 } from './notation.js';
-import { placeAt, toggleChukki } from './score.js';
+import { placeAt, fillAt, toggleChukki } from './score.js';
 import { addMarkAt } from './texts.js';
+import { setBreakTool } from './breaks.js';
+import { rollDrop } from './section.js';
 import { pluck, freqOf } from './audio.js';
 
 const CLICK_SLOP = 4;
@@ -119,6 +121,17 @@ function targetAt(e) {
   return { unit, best, x: best.rect.left + (LPAD + bx) * best.k, pitch };
 }
 
+// Where a palette symbol lands: the open section's roll, or the sheet. A note
+// already on the sheet moves on the sheet only.
+function targetOf(e) {
+  if (drag.from == null) {
+    const { dur } = SOUND[drag.rest ? REST_MAP[drag.rest] : drag.sym] || SOUND.bindu;
+    const t = rollDrop(e.clientX, e.clientY, dur * TIME_UNITS_PER_BEAT, drag.geometry.rows);
+    if (t) return t.pitch || drag.rest ? t : null;
+  }
+  return overSheet(e) ? targetAt(e) : null;
+}
+
 // The symbol about to be placed, drawn by the staff's own functions at the
 // row's scale, so the ghost is exactly what the drop will write.
 const GW = 60;   // ghost width, in row units
@@ -142,18 +155,26 @@ function show(e, t) {
     return;
   }
   ghost.style.display = 'block';
-  const r = t.best.rect;
-  const k = t.best.k;
-  const vh = r.height * t.best.ky;
-  ghost.style.left = `${t.x - (GW / 2) * k}px`;
-  ghost.style.top = `${r.top}px`;
-  art.innerHTML = `<svg viewBox="0 ${t.best.vy} ${GW} ${vh}" width="${GW * k}" height="${r.height}"`
-    + ` overflow="visible">${glyphSVG(t, e)}</svg>`;
+  if (t.roll) {
+    ghost.style.left = `${t.roll.left}px`;
+    ghost.style.top = `${t.roll.top}px`;
+    art.innerHTML = `<i class="roll-ghost" style="width:${t.roll.width}px;height:${t.roll.height}px"></i>`;
+    nm.style.left = '0';
+    nm.style.top = '-20px';
+  } else {
+    const r = t.best.rect;
+    const k = t.best.k;
+    const vh = r.height * t.best.ky;
+    ghost.style.left = `${t.x - (GW / 2) * k}px`;
+    ghost.style.top = `${r.top}px`;
+    art.innerHTML = `<svg viewBox="0 ${t.best.vy} ${GW} ${vh}" width="${GW * k}" height="${r.height}"`
+      + ` overflow="visible">${glyphSVG(t, e)}</svg>`;
+    nm.style.left = `${(GW / 2) * k + 10}px`;
+    if (t.pitch) nm.style.top = `${(headY(t.pitch.svi, t.pitch.oct) - t.best.vy) / t.best.ky - 22}px`;
+  }
   if (drag.rest) { nm.textContent = ''; return; }
   const { svi, oct } = t.pitch;
   const head = headFor(svi, e.shiftKey, dragSrc(drag));
-  nm.style.left = `${(GW / 2) * k + 10}px`;
-  nm.style.top = `${(headY(svi, oct) - t.best.vy) / t.best.ky - 22}px`;
   nm.textContent = `${STHAYI[oct + 1]} ${SCRIPTS.en[svi]} (${TONE_LETTER[semiOf(svi, head)]})`;
   const key = `${svi}:${oct}:${head}`;
   if (key !== drag.lastKey) {
@@ -179,26 +200,31 @@ function move(e) {
     document.body.classList.add('note-dragging');
   }
   if (drag.chukki) return showChukki(e);
-  drag.target = overSheet(e) ? targetAt(e) : null;
+  drag.target = targetOf(e);
   show(e, drag.target);
 }
 
-// The chukki goes onto whatever written note or rest is under the pointer.
+// The chukki goes onto whatever written note or rest is under the pointer, on the
+// sheet or in the section's roll.
+const chukkiAt = el => {
+  const g = el?.closest('#score .glyph[data-src], .roll [data-src]');
+  return g && g.dataset.src !== '' ? g : null;
+};
 function showChukki(e) {
-  document.querySelector('#score .glyph.chukki-to')?.classList.remove('chukki-to');
-  const g = document.elementFromPoint(e.clientX, e.clientY)?.closest('#score .glyph[data-src]');
-  drag.target = g && g.dataset.src !== '' ? Number(g.dataset.src) : null;
+  document.querySelector('.chukki-to')?.classList.remove('chukki-to');
+  const g = chukkiAt(document.elementFromPoint(e.clientX, e.clientY));
+  drag.target = g ? Number(g.dataset.src) : null;
   g?.classList.toggle('chukki-to', drag.target != null);
   ghost.style.display = 'block';
   ghost.style.left = `${e.clientX + 8}px`;
   ghost.style.top = `${e.clientY - 18}px`;
   ghost.querySelector('.art').innerHTML = '<svg width="12" height="12"><circle cx="6" cy="6" r="4" fill="var(--accent, #1f6feb)"/></svg>';
   ghost.querySelector('.nm').textContent = drag.target == null ? ''
-    : (g.dataset.dot === '1' ? 'remove chukki' : 'add chukki');
+    : (state.notes[drag.target]?.dot ? 'remove chukki' : 'add chukki');
 }
 
 function clear() {
-  document.querySelector('#score .glyph.chukki-to')?.classList.remove('chukki-to');
+  document.querySelector('.chukki-to')?.classList.remove('chukki-to');
   ghost?.remove();
   ghost = null;
   document.body.classList.remove('note-dragging');
@@ -210,6 +236,7 @@ function end(e) {
   drag = null;
   clear();
   if (!d.moved) return;
+  if (d.from == null) setArmed(null);
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 0);
   if (d.chukki) { if (d.target != null) toggleChukki(d.target); return; }
@@ -220,16 +247,17 @@ function end(e) {
 // armed palette item's click.
 function drop(d, t, e) {
   if (!t) return;
+  const place = t.roll ? fillAt : placeAt;
   if (d.rest) {
     const sd = SOUND[REST_MAP[d.rest] || 'bindu'] || SOUND.bindu;
-    placeAt({ type: 'rest', sym: d.rest, dur: sd.dur }, t.unit);
+    place({ type: 'rest', sym: d.rest, dur: sd.dur }, t.unit);
     return;
   }
   const { svi, oct } = t.pitch;
   const head = headFor(svi, e.shiftKey, dragSrc(d));
   if (d.from != null) { placeAt({ svaraIndex: svi, oct, head }, t.unit, d.from); return; }
   const sd = SOUND[d.sym] || SOUND.bindu;
-  placeAt({
+  place({
     type: 'note', svaraIndex: svi, oct, head, sym: d.sym, dot: false, dur: sd.dur, deco: sd.deco,
   }, t.unit);
 }
@@ -242,14 +270,14 @@ function overSheet(e) {
 }
 
 // CLICK TO PLACE: a click on a palette item arms it, and each click on the
-// sheet then places one, until Esc or a second click on the item. The same
+// sheet then places one, until a double click (on the item, or on the sheet,
+// where its first click still places), Esc, or a drag from the palette. The same
 // target and drop as a drag, so the two can never place differently.
 let armed = null;   // { spec, el }
 
 function setArmed(spec, el) {
-  const same = armed && armed.el === el;
   armed?.el.classList.remove('armed');
-  armed = same || !spec ? null : { spec, el };
+  armed = spec ? { spec, el } : null;
   armed?.el.classList.add('armed');
   document.body.classList.toggle('place-mode', !!armed);
   if (!armed) clear();
@@ -257,7 +285,7 @@ function setArmed(spec, el) {
 
 function hover(e) {
   if (!armed || drag || armed.spec.mark || armed.spec.chukki) return;
-  if (!overSheet(e)) { if (ghost) ghost.style.display = 'none'; return; }
+  if (!overSheet(e) && !e.target.closest?.('.roll')) { if (ghost) ghost.style.display = 'none'; return; }
   if (!ghost) {
     ghost = document.createElement('div');
     ghost.className = 'note-ghost';
@@ -266,41 +294,63 @@ function hover(e) {
   }
   armed.hov = { ...armed.spec, ...armed.hov, geometry: rowGeometry() };
   drag = armed.hov;
-  try { show(e, targetAt(e)); } finally { drag = null; }
+  try { show(e, targetOf(e)); } finally { drag = null; }
 }
 
 function placeArmed(e) {
   const s = armed.spec;
   if (s.mark) { addMarkAt(e.clientX, e.clientY, s.mark); return; }
   if (s.chukki) {
-    const g = e.target.closest('#score .glyph[data-src]');
-    if (g && g.dataset.src !== '') toggleChukki(Number(g.dataset.src));
+    const g = chukkiAt(e.target);
+    if (g) toggleChukki(Number(g.dataset.src));
     return;
   }
   drag = { ...s, geometry: rowGeometry() };
   let t = null;
-  try { t = targetAt(e); } finally { drag = null; }
+  try { t = targetOf(e); } finally { drag = null; }
   drop(s, t, e);
 }
 
 export function installNoteDrag() {
   const idle = () => !state.tool && !state.playing;
 
+  // Taking a symbol puts an armed Layout or Repeat tool away. First, so the
+  // press that does it can already be the start of a drag.
+  for (const id of ['soundGrid', 'restGrid', 'markGrid']) {
+    document.getElementById(id).addEventListener('pointerdown', e => {
+      if (state.tool && e.button === 0 && e.target.closest('.glyph')) setBreakTool(false);
+    });
+  }
+
   // Palette clicks arm (a press that moved was a drag and never clicks).
   const armFrom = (grid, specOf) => document.getElementById(grid).addEventListener('click', e => {
     const el = e.target.closest('.glyph');
     const spec = el && specOf(el);
-    if (spec && !state.tool) setArmed(spec, el);
+    if (spec && !state.tool) setArmed(e.detail > 1 ? null : spec, el);
   });
   armFrom('soundGrid', el => (el.dataset.chukki ? { chukki: true }
     : el.dataset.snd ? { sym: el.dataset.snd, head: el.dataset.head } : null));
   armFrom('restGrid', el => (el.dataset.rest ? { rest: el.dataset.rest } : null));
   armFrom('markGrid', el => (el.dataset.mark ? { mark: el.dataset.mark } : null));
   document.querySelector('.sheet').addEventListener('click', e => {
-    if (!armed || state.playing || e.target.closest('.ftext')) return;
+    // The second click may land on the mark the first one placed, so it is not let through.
+    if (!armed || state.playing || (e.detail < 2 && e.target.closest('.ftext'))) return;
     e.stopPropagation();
     e.preventDefault();
-    placeArmed(e);
+    if (e.detail > 1) setArmed(null); else placeArmed(e);
+  }, true);
+  // The section's roll takes an armed symbol too. The press is kept from the roll,
+  // or it would drag or deselect the block under it. Marks belong to the page.
+  const roll = document.getElementById('inspectBody');
+  const mine = e => armed && !armed.spec.mark && !state.playing
+    && e.target.closest('.roll-track, .roll-rests');
+  roll.addEventListener('pointerdown', e => {
+    if (e.button === 0 && mine(e)) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  roll.addEventListener('click', e => {
+    if (!mine(e)) return;
+    e.stopPropagation();
+    if (e.detail > 1) setArmed(null); else placeArmed(e);
   }, true);
   window.addEventListener('pointermove', hover);
   // A sheet tool takes the staff; the armed item lets go.

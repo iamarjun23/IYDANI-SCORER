@@ -523,7 +523,7 @@ function sectionIndices(at) {
 // after it moves along by exactly whole sections and no section is cut.
 // ponytail: a note tied over the copied section's end is copied whole, so that
 // paste runs past one section; trim it if that turns out to matter.
-// clip: { kind: 'note', items: [one] } or { kind: 'section', items: [...] }.
+// clip: { kind: 'note', items: [one or several] } or { kind: 'section', items: [...] }.
 let clip = null;
 const bare = n => { const { take, slur, ...rest } = n; return rest; };  // a take and an arc stay with the original
 
@@ -539,6 +539,26 @@ export function copyItem(index) {
 // selected, after the last note of the open section), kept inside its section
 // like a drop. A copied section goes in whole after the open one. Returns the
 // pasted symbol, so it can become the selection and the next paste follows it.
+// Several notes: from the first to the last, with silence where a note that was
+// not selected stood, so the rhythm comes along.
+export function copyNotes(indexes) {
+  const items = [];
+  let end = null;
+  let at = 0;
+  state.notes.forEach((n, i) => {
+    if (indexes.includes(i)) {
+      if (end != null && at > end) items.push(...padRests(at - end, end % TIME_UNITS_PER_BEAT));
+      items.push(bare(n));
+      end = at + unitsOfNote(n);
+    }
+    at += unitsOfNote(n);
+  });
+  if (!items.length) return false;
+  clip = { kind: 'note', items };
+  scoreHint(`${indexes.length} notes copied — click where they should follow and press Ctrl+V.`, true);
+  return true;
+}
+// What was pasted, as a list, or false.
 export function paste(at, index = -1) {
   if (!clip) return false;
   if (clip.kind === 'section') return pasteSection(at);
@@ -552,11 +572,16 @@ export function paste(at, index = -1) {
   // It belongs to that section: landing past its end would push the next one.
   const sec = index >= 0 ? unitsBefore(index) : at;
   if (u >= (Math.floor(sec / boxUnits()) + 1) * boxUnits()) return sectionFull();
-  const put = { ...clip.items[0] };
-  const out = insertInSection(notes, u, put) ?? insertInSection(notes, silenceStart(notes, u), put);
+  const puts = clip.items.map(n => ({ ...n }));
+  const putAt = s => puts.reduce((out, put) => {
+    const next = out && insertInSection(out, s, put);
+    s += unitsOfNote(put);
+    return next;
+  }, notes);
+  const out = putAt(u) ?? putAt(silenceStart(notes, u));
   if (!out) return sectionFull();
   commit(out);
-  return put;
+  return puts;
 }
 
 export function copySection(at) {
@@ -709,6 +734,29 @@ export function placeAt(item, unit, from = null) {
   return out ? commit(out, old ? [old, put] : undefined) : sectionFull();
 }
 
+// The same drop in the section's roll, where a beat is a PLACE: silence as long as
+// `item` is filled where it stands and nothing else moves. With a note in the way
+// it is placeAt()'s insert.
+export function fillAt(item, unit) {
+  const end = unit + unitsOfNote(item);
+  const notes = [];
+  let at = 0;
+  let put = false;
+  for (const n of state.notes) {
+    const from = at;
+    at += unitsOfNote(n);
+    const under = at > unit && from < end;
+    if (under && n.type !== 'rest') return placeAt(item, unit);
+    if (!under) { notes.push(n); continue; }
+    if (from < unit) notes.push(...padRests(unit - from, from % TIME_UNITS_PER_BEAT));
+    if (!put) notes.push(item);
+    put = true;
+    if (at > end) notes.push(...padRests(at - end, end % TIME_UNITS_PER_BEAT));
+  }
+  if (!put) notes.push(...padRests(unit - at, at % TIME_UNITS_PER_BEAT), item);   // past the music
+  return commit(notes);
+}
+
 // Start of the run of rests that ends at (or runs through) `u`, inside the
 // section holding `u`; `u` itself when there is none.
 function silenceStart(notes, u) {
@@ -815,6 +863,77 @@ export function connectNotes(a, b) {
   const k = notes.slice(a + 1, b + 1).filter(n => n.type === 'note').length;
   pushHist();
   if (notes[a].slur === k) delete notes[a].slur; else notes[a].slur = k;
+  render();
+  return true;
+}
+
+// Several notes at once (the section's roll): each leaves silence where it stood.
+export function removeNotes(indexes) {
+  let at = 0;
+  return commit(state.notes.flatMap((n, i) => {
+    const from = at;
+    at += unitsOfNote(n);
+    return indexes.includes(i) ? padRests(at - from, from % TIME_UNITS_PER_BEAT) : [n];
+  }));
+}
+
+// Several notes move as one shape: `delta` dantas along and `steps` svaras up,
+// each as far as ALL of them can go. Along, that is up to the next note that is
+// not selected, or the section's ends.
+const stepOf = n => n.oct * 7 + n.svaraIndex;
+export function groupRoom(indexes, delta, steps) {
+  const cap = boxUnits();
+  const mine = [], others = [];
+  let at = 0;
+  state.notes.forEach((n, i) => {
+    const span = { from: at, to: at += unitsOfNote(n) };
+    if (indexes.includes(i)) mine.push(span); else if (n.type === 'note') others.push(span);
+  });
+  if (!mine.length) return { delta: 0, steps: 0 };
+  const first = mine[0].from, last = mine[mine.length - 1].to;
+  const lo = Math.floor(first / cap) * cap;
+  const hi = Math.max(lo + cap, last);
+  const near = others.filter(o => o.to > lo && o.from < hi);
+  const free = d => first + d >= lo && last + d <= hi
+    && !mine.some(m => near.some(o => m.from + d < o.to && m.to + d > o.from));
+  const dir = Math.sign(delta);
+  let d = 0;
+  while (d !== delta && free(d + dir)) d += dir;
+  const pitches = indexes.map(i => stepOf(state.notes[i]));
+  return {
+    delta: d,
+    steps: Math.max(-7 - Math.min(...pitches), Math.min(13 - Math.max(...pitches), steps)),
+  };
+}
+export function moveNotes(indexes, wantDelta, wantSteps) {
+  const { delta, steps } = groupRoom(indexes, wantDelta, wantSteps);
+  if (!delta && !steps) return false;
+  const chosen = indexes.map(i => state.notes[i]);
+  let at = 0;
+  const spans = state.notes.map(n => ({ n, from: at, to: at += unitsOfNote(n) }));
+  // Only the stretch they leave and enter is written again; rests outside it stay.
+  let a = Infinity, b = 0;
+  for (const s of spans.filter(x => chosen.includes(x.n))) {
+    a = Math.min(a, s.from, s.from + delta);
+    b = Math.max(b, s.to, s.to + delta);
+  }
+  const inside = delta ? spans.filter(s => s.from < b && s.to > a) : [];
+  const notes = inside.length ? spans.filter(s => s.to <= a).map(s => s.n) : state.notes.slice();
+  if (inside.length) {
+    let pos = inside[0].from;
+    const rest = to => { if (to > pos) notes.push(...padRests(to - pos, pos % TIME_UNITS_PER_BEAT)); pos = Math.max(pos, to); };
+    inside.filter(s => s.n.type === 'note')
+      .map(s => ({ ...s, from: s.from + (chosen.includes(s.n) ? delta : 0) }))
+      .sort((x, y) => x.from - y.from)
+      .forEach(s => { rest(s.from); notes.push(s.n); pos += unitsOfNote(s.n); });
+    rest(inside[inside.length - 1].to);
+    notes.push(...spans.filter(s => s.from >= b).map(s => s.n));
+  }
+  pushHist();
+  keepArcs(state.notes, notes);
+  if (steps) chosen.forEach(n => { const p = stepOf(n) + steps; applyPitch(n, ((p % 7) + 7) % 7, Math.floor(p / 7)); });
+  state.notes.splice(0, state.notes.length, ...notes);
+  state.preset = null;
   render();
   return true;
 }

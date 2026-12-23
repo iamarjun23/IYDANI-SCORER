@@ -13,10 +13,10 @@ import { lookupKey } from './keybinds.js';
 import { isCapturing } from './keymap.js';
 import { state } from './state.js';
 import {
-  addNote, beginMetronomeEntry, closeMetronomeSilence, deleteLast, endMetronomeEntry, removeNote,
+  addNote, beginMetronomeEntry, closeMetronomeSilence, deleteLast, endMetronomeEntry, removeNote, removeNotes,
   startHoldPromotion, stepNotePitch,
 } from './score.js';
-import { selectedNoteIndex } from './section.js';
+import { selectedIndexes, selectedNoteIndex } from './section.js';
 import { deleteSelectedBar } from './repeats.js';
 import { freqOf, startSustain, stopSustain } from './audio.js';
 import { undo, redo } from './history.js';
@@ -149,6 +149,7 @@ export function installKeyboard() {
     }
     // Delete: the note or rest selected on the sheet (a note becomes silence; a
     // rest goes and its section closes up inside itself).
+    if (k === 'delete' && selectedIndexes().length > 1) { removeNotes(selectedIndexes()); e.preventDefault(); return; }
     if (k === 'delete' && selectedNoteIndex() >= 0) { removeNote(selectedNoteIndex()); e.preventDefault(); return; }
     if (k === 'backspace') { deleteLast(); e.preventDefault(); return; }
     if (k === ' ')         { (e.shiftKey ? playPart : togglePlay)(); e.preventDefault(); return; }

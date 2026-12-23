@@ -68,8 +68,8 @@ import {
 import { isGroupStart, boxUnits, countUnits } from './timesig.js';
 import {
   setNoteDuration, setNoteHead, setNotePitch, moveNote, nudgeNote, nudgeRoom,
-  copyItem, copySection, paste,
-  removeNote, quantizeRange, scoreHint,
+  copyItem, copyNotes, copySection, paste,
+  removeNote, removeNotes, moveNotes, groupRoom, quantizeRange, scoreHint,
   beginBoxTake, boxTakeOn, pickTake, dropTake, recordingAt, recordedBeats,
 } from './score.js';
 import { startMetronome, stopMetronome } from './metronome.js';
@@ -130,8 +130,19 @@ function symbolOf(units) {
 // it selected. An undo replaces state.notes wholesale and so drops the
 // selection, which is the honest answer — that note is gone.
 let selNote = null;
-export function selectNote(index) { selNote = state.notes[index] || null; }
+// Two or more, caught with the right button: then selNote is null.
+let selMany = [];
+export function selectNote(index) { selNote = state.notes[index] || null; selMany = []; }
 export const selectedNoteIndex = () => (selNote ? state.notes.indexOf(selNote) : -1);
+function selectNotes(indexes) {
+  selectNote(indexes.length === 1 ? indexes[0] : null);
+  if (indexes.length > 1) selMany = indexes.map(i => state.notes[i]);
+}
+export function selectedIndexes() {
+  const many = selMany.map(n => state.notes.indexOf(n)).filter(i => i >= 0).sort((a, b) => a - b);
+  return many.length ? many : [selectedNoteIndex()].filter(i => i >= 0);
+}
+const inGroup = p => editable(p) && selMany.includes(state.notes[p.index]);
 
 // ---- the ladder, as lanes -------------------------------------------------
 
@@ -307,13 +318,16 @@ function titleOf(p) {
   return [partName(p.note), beatsText(partBeats(p)), carryText(p)].filter(Boolean).join(' · ');
 }
 
+// Which note a chukki dropped on it goes to (note-drag.js).
+const srcAttr = p => (editable(p) ? ` data-src="${p.index}"` : '');
+
 function blockHTML(p, boxAt, cap, sel) {
   const rel = p.at - boxAt;
   const w = Math.min(p.units, cap - rel);
   const cls = ['roll-blk',
     p.index == null ? 'derived' : '',
     editable(p) ? 'edit' : '',
-    p === sel ? 'sel' : '',
+    p === sel || inGroup(p) ? 'sel' : '',
     p.filled ? 'var' : '',
     p.m2 ? 'm2' : '',
     p.offLadder ? 'off' : '',
@@ -323,7 +337,7 @@ function blockHTML(p, boxAt, cap, sel) {
   // too narrow for one and a clipped letter reads as dirt, so the tooltip and
   // the list below carry it instead.
   const label = w / cap >= 0.1 ? `${headMark(p)} ${svaraName(p.note)}` : '';
-  return `<div class="${cls}" data-part="${p.i}" data-left="${pctOf(rel, cap)}"`
+  return `<div class="${cls}" data-part="${p.i}"${srcAttr(p)} data-left="${pctOf(rel, cap)}"`
     + ` title="${titleOf(p)}"`
     + ` style="left:${pctOf(rel, cap)}%;width:${pctOf(w, cap)}%;top:${p.row * LANE_H}px">`
     + `<span class="roll-nm">${label}</span>`
@@ -343,7 +357,7 @@ function restsHTML(rests, boxAt, cap, sel) {
     const w = Math.min(p.units, cap - rel);
     const cls = ['roll-rest', p.index == null ? 'derived' : '',
       editable(p) ? 'edit' : '', p === sel ? 'sel' : ''].filter(Boolean).join(' ');
-    return `<div class="${cls}" data-part="${p.i}" data-left="${pctOf(rel, cap)}"`
+    return `<div class="${cls}" data-part="${p.i}"${srcAttr(p)} data-left="${pctOf(rel, cap)}"`
       + ` title="${titleOf(p)}"`
       + ` style="left:${pctOf(rel, cap)}%;width:${pctOf(w, cap)}%">`
       + `<span class="roll-len">${p.index == null ? '' : beatsLabel(partBeats(p))}</span>`
@@ -397,8 +411,15 @@ function lcdText(p, boxAt) {
 // Only what a drag cannot say. A control that would do nothing is disabled
 // rather than left to be pressed and ignored — a svara with no second form, a
 // length the chukki cannot be put on.
-function barHTML(p) {
-  if (!p) return '<div class="sed empty">Click a note to edit it.</div>';
+function barHTML(p, empty) {
+  const many = selMany.length ? selectedIndexes().length : 0;
+  if (!p && many) {
+    return '<div class="sed"><span>' + many + ' notes selected</span>'
+      + btn('del', 'Delete', 'Delete them all — silence stays in their place') + '</div>';
+  }
+  if (!p) return '<div class="sed empty">' + (empty
+    ? 'Empty section. Drag a symbol here, press Ctrl+V to paste a copied note or section, or record into it.'
+    : 'Click a note to edit it.') + '</div>';
   const n = p.note;
   const is = symbolOf(p.total);
   // A length that takes more than one glyph to write is no symbol's, so it is
@@ -467,7 +488,7 @@ const stepHTML = (act, at, label, title) =>
 // beats are counted while you play, and on Stop what you played appears in
 // place across as many boxes as it takes.
 // Every pass is kept; the list under the header picks which one is on the sheet.
-export const recHTML = () => '<button type="button" class="sec-step sec-rec' + (boxTakeOn() ? ' on' : '')
+const recHTML = () => '<button type="button" class="sec-step sec-rec' + (boxTakeOn() ? ' on' : '')
   + '" data-act="rec" title="Record from this box, as long as you play: the beats are counted while you play and the notes appear here when you stop. Press again (or Stop) to finish.">'
   + (boxTakeOn() ? '■ Stop' : '● Rec') + '</button>';
 function takesHTML(at) {
@@ -528,7 +549,7 @@ function drawRecLine() {
 // empty box after the music. Again: stop.
 export function recordHere() {
   if (boxTakeOn()) { stopMetronome(); return; }
-  if (document.querySelector('#inspectBody .roll, #inspectBody .sec-empty') && openSection != null) {
+  if (document.querySelector('#inspectBody .roll') && openSection != null) {
     recordBox(openSection);
     return;
   }
@@ -569,14 +590,14 @@ export function sectionHTML(box, model, cap, nav = {}) {
     + `<span class="big">Box ${Math.floor(box.at / cap) + 1}</span>`
     + stepHTML('next', nav.next, '›', 'Next box')
     + `<span class="sec-lcd">${lcd}</span>`
-    + `<button type="button" class="sec-step" data-act="copy" title="${sel ? 'Copy this note (Ctrl+C)' : 'Copy the whole box (Ctrl+C)'}">Copy</button>`
+    + `<button type="button" class="sec-step" data-act="copy" title="${selectedIndexes().length > 1 ? 'Copy these notes (Ctrl+C)' : sel ? 'Copy this note (Ctrl+C)' : 'Copy the whole box (Ctrl+C)'}">Copy</button>`
     + '<button type="button" class="sec-step" data-act="paste" title="Paste after the selected note, or into this box (Ctrl+V)">Paste</button>'
     + quantHTML(written.some(p => state.notes[p.index]?.type === 'note'), Number(box.at)) + '</div>'
     + takesHTML(Number(box.at))
     + '<div class="iedit"><div class="stime-wrap">'
     + rollHTML(model, Number(box.at), sel)
-    + barHTML(sel)
-    + '<div class="sed-hint">Drag to move · drag the right edge to resize · '
+    + barHTML(sel, !model.parts.length)
+    + '<div class="sed-hint">Drag a symbol in from the left · drag to move · drag the right edge to resize · right-drag to select several · '
     + '↑↓ svara · Shift ↑↓ sthayi · ←→ nudge · Del · Ctrl+C / Ctrl+V copy, paste</div>'
     + '</div></div>';
 }
@@ -604,6 +625,35 @@ export function landingRow(row, dir) {
   return step < 0 || step >= LANES.length ? r - (dir >= 0 ? 1 : -1) : step;
 }
 
+// Where a palette symbol `units` long would land with the pointer at (x, y):
+// null off the roll. The lane is the svara (none over the rest lane). Over a note
+// it goes before or after it, as on the sheet, but never into the next section;
+// over silence it starts on its own grid (a bindu on a beat, a vasu on a half).
+export function rollDrop(x, y, units, rows) {
+  const over = document.elementFromPoint(x, y)?.closest('.roll-track, .roll-rests');
+  const box = over && rows.flatMap(r => r.boxes).find(b => Number(b.at) === openSection);
+  if (!box) return null;
+  const cap = boxUnits();
+  const r = over.parentElement.querySelector('.roll-track').getBoundingClientRect();
+  const u = Math.max(0, Math.min(cap - 1, Math.floor(((x - r.left) / r.width) * cap)));
+  const notes = partsOf(box, rows).filter(p => p.note.type !== 'rest')
+    .map(p => ({ from: p.at - openSection, to: p.at - openSection + p.units }));
+  const on = notes.find(p => u >= p.from && u < p.to);
+  const rel = on
+    ? (u < (on.from + on.to) / 2 || on.to >= cap ? on.from : on.to)
+    : Math.max(u - (u % Math.min(units, TIME_UNITS_PER_BEAT)), ...notes.filter(p => p.to <= u).map(p => p.to));
+  const at = (y - r.top) / LANE_H;
+  const row = landingRow(Math.floor(at), at % 1 < 0.5 ? -1 : 1);
+  return {
+    unit: openSection + rel,
+    pitch: over.matches('.roll-track') ? { svi: LANES[row].svi, oct: LANES[row].oct } : null,
+    roll: {
+      left: r.left + (rel / cap) * r.width, top: r.top + row * LANE_H,
+      width: (Math.min(units, cap - rel) / cap) * r.width, height: LANE_H,
+    },
+  };
+}
+
 // Both ways of changing a length end in setNoteDuration(), and both axes of a
 // move end in moveNote(), so a dragged note and a typed one cannot land by
 // different rules — and one gesture is one undo.
@@ -628,14 +678,60 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
   const sel = selectedPart(parts);
   const MAX_UNITS = 64 * TIME_UNITS_PER_BEAT;
   const all = [...panel.querySelectorAll('.roll-blk, .roll-rest')];
-  const pick = p => { selNote = state.notes[p.index] || null; };
+  const pick = p => selectNote(p.index);
+  const group = selMany.length ? selectedIndexes() : [];
 
   // Any press on the roll gives it the focus, which is what sends the arrow
   // keys here. In the CAPTURE phase, because the drags below preventDefault()
   // their pointerdown (so the browser would not focus anything) and the grip
   // stops it propagating. It also takes the focus OFF the length menu, which
   // inspector.js will not rebuild the panel under.
-  roll.addEventListener('pointerdown', () => roll.focus({ preventScroll: true }), true);
+  roll.addEventListener('pointerdown', ev => {
+    roll.focus({ preventScroll: true });
+    if (ev.button === 0) return;
+    ev.stopPropagation();   // only the left button moves and resizes
+    if (ev.button === 2) lasso(ev);
+  }, true);
+  roll.addEventListener('contextmenu', ev => ev.preventDefault());
+
+  // ---- the right button: a box round the notes to work on together ----
+  function lasso(ev) {
+    ev.preventDefault();
+    dragging = true;
+    const box = document.createElement('i');
+    box.className = 'roll-lasso';
+    track.append(box);
+    const blocks = [...track.querySelectorAll('.roll-blk.edit')];
+    let caught = [];
+    const move = e2 => {
+      const r = track.getBoundingClientRect();
+      const [x0, x1] = [ev.clientX, e2.clientX].sort((a, b) => a - b);
+      const [y0, y1] = [ev.clientY, e2.clientY].sort((a, b) => a - b);
+      box.style.cssText = `left:${x0 - r.left}px;top:${y0 - r.top}px;width:${x1 - x0}px;height:${y1 - y0}px`;
+      caught = blocks.filter(el => {
+        const b = el.getBoundingClientRect();
+        const hit = b.left <= x1 && b.right >= x0 && b.top <= y1 && b.bottom >= y0;
+        el.classList.toggle('sel', hit);
+        return hit;
+      });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      // Let go over the page, the right button must not also act there.
+      const quiet = e2 => { e2.preventDefault(); e2.stopPropagation(); };
+      window.addEventListener('contextmenu', quiet, true);
+      setTimeout(() => window.removeEventListener('contextmenu', quiet, true), 100);
+      dragging = false;
+      selectNotes(caught.map(el => Number(el.dataset.src)));
+      redraw();
+    };
+    move(ev);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
 
   panel.querySelectorAll('.sec-step[data-at]').forEach(b =>
     b.addEventListener('click', () => go(Number(b.dataset.at))));
@@ -733,11 +829,26 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
       let dUnits = 0;
       let row = row0;
       let moved = false;
+      // One of several selected: they all move, by the same time and svaras.
+      const many = inGroup(p) ? parts.filter(inGroup) : null;
+      let steps = 0;
 
       const move = e2 => {
         const dx = e2.clientX - x0;
         const dy = e2.clientY - y0;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+        if (many) {
+          row = landingRow(row0 + Math.round(dy / LANE_H), dy);
+          const want = (LANES[row].oct * 7 + LANES[row].svi) - (LANES[row0].oct * 7 + LANES[row0].svi);
+          ({ delta: dUnits, steps } = groupRoom(group, Math.round((dx / r.width) * cap), want));
+          for (const q of many) {
+            const s = LANES[q.row].oct * 7 + LANES[q.row].svi + steps;
+            const b = all.find(x => Number(x.dataset.part) === q.i);
+            b.style.left = `${Number(b.dataset.left) + pctOf(dUnits, cap)}%`;
+            b.style.top = `${rowOfLane(laneOf(((s % 7) + 7) % 7, Math.floor(s / 7))) * LANE_H}px`;
+          }
+          return;
+        }
         // The wall is asked about, not assumed: nudgeRoom() answers with the
         // units actually available, so the block stops in front of the previous
         // note here exactly as it would in the score.
@@ -753,6 +864,7 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
         dragging = false;
+        if (many && moved) { if (!moveNotes(group, dUnits, steps)) redraw(); return; }
         // Whatever was just touched is the note being worked on.
         pick(p);
         // A click that went nowhere is not a move: it selects. With shift it
@@ -772,8 +884,8 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
 
   // Empty roll puts the selection down, which is what brings the how-to back.
   track.addEventListener('pointerdown', ev => {
-    if (ev.target.closest('.roll-blk') || !selNote) return;
-    selNote = null;
+    if (ev.target.closest('.roll-blk') || !selectedIndexes().length) return;
+    selectNote(null);
     redraw();
   });
 
@@ -784,18 +896,26 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
   });
 
   // ---- no note selected: the arrows move the whole section ----
-  sectionAt = sel ? null : boxAt;
+  sectionAt = sel || group.length ? null : boxAt;
   openSection = boxAt;
   goSection = go;
   if (!sectionKeys) { sectionKeys = true; document.addEventListener('keydown', onSectionKey); }
-  if (!sel) return;
+  if (!sel && !group.length) return;
 
-  // ---- the selected note: the control row and the keys ----
-  const i = sel.index;
+  // ---- the selected note or notes: the control row and the keys ----
+  const i = sel?.index;
   const src = state.notes[i];
-  const isNote = src.type === 'note';
+  const isNote = !sel || src.type === 'note';
   const pitchTo = row => setNotePitch(i, LANES[row].svi, LANES[row].oct);
-  const run = {
+  const run = !sel ? {
+    up: () => moveNotes(group, 0, 1),
+    down: () => moveNotes(group, 0, -1),
+    octup: () => moveNotes(group, 0, 7),
+    octdown: () => moveNotes(group, 0, -7),
+    earlier: () => moveNotes(group, -1, 0),
+    later: () => moveNotes(group, 1, 0),
+    del: () => removeNotes(group),
+  } : {
     up: () => pitchTo(landingRow(sel.row - 1, -1)),
     down: () => pitchTo(landingRow(sel.row + 1, 1)),
     octup: () => setNotePitch(i, src.svaraIndex, src.oct + 1),
@@ -814,7 +934,7 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
   // (playback would close the menu while it is being read), so it is asked to
   // here.
   const len = panel.querySelector('.sed-len');
-  len.addEventListener('change', () => { setNoteDuration(i, len.value); redraw(); });
+  len?.addEventListener('change', () => { setNoteDuration(i, len.value); redraw(); });
 
   // Only with the focus on the roll, and stopped there: on the document the
   // arrows nudge the current break and Backspace deletes the LAST note.
@@ -839,21 +959,17 @@ let sectionAt = null;
 let openSection = null;
 let goSection = null;
 let sectionKeys = false;
-// An empty section has no roll to wire; clicking it still makes it the paste
-// target (and the start of ←→↑↓).
-export function pasteTarget(at) {
-  sectionAt = openSection = at;
-  if (!sectionKeys) { sectionKeys = true; document.addEventListener('keydown', onSectionKey); }
-}
 // Copy ('c') the selected note, or the open box with none; paste ('v') after it.
 function clipboard(k) {
-  const i = selectedNoteIndex();
-  if (k === 'c') { if (i >= 0) copyItem(i); else copySection(openSection); return; }
-  const put = paste(openSection, i);
-  if (put && put !== true) selectNote(state.notes.indexOf(put));
+  const on = selectedIndexes();
+  if (k === 'c') { if (on.length > 1) copyNotes(on); else if (on.length) copyItem(on[0]); else copySection(openSection); return; }
+  const put = paste(openSection, on.at(-1));
+  if (!Array.isArray(put)) return;
+  selectNotes(put.filter(n => put.length === 1 || n.type === 'note').map(n => state.notes.indexOf(n)));
+  render();   // the panel was drawn by the paste, before they were selected
 }
 function onSectionKey(e) {
-  if (state.tool || !document.querySelector('#inspectBody .roll, #inspectBody .sec-empty')) return;
+  if (state.tool || !document.querySelector('#inspectBody .roll')) return;
   const t = e.target;
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
   const k = e.key.toLowerCase();

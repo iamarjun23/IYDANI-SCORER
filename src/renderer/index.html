@@ -1665,6 +1665,11 @@
       position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 90;
       pointer-events: none; fill: none; stroke: var(--accent, #1f6feb); stroke-width: 2
     }
+    .roll-lasso { position: absolute; z-index: 5; pointer-events: none; box-sizing: border-box;
+      border: 1px dashed var(--accent, #1f6feb); background: color-mix(in srgb, var(--accent, #1f6feb) 18%, transparent) }
+    .roll-ghost { display: block; background: var(--accent, #1f6feb); opacity: .7; border-radius: 3px }
+
+    .roll .chukki-to,
     #score .glyph.chukki-to {
       outline: 2px solid var(--accent);
       outline-offset: 2px
@@ -1881,6 +1886,9 @@
        words, because a break out past the written music has nothing on the
        page to point at. */
     .brkinfo {
+      /* Room kept while empty: the line coming and going scrolled the panel, and
+         the second click of a double landed on the tool below. */
+      min-height: 64px;
       margin: 8px 2px 0;
       font-size: 11px;
       line-height: 1.45;
@@ -2105,7 +2113,11 @@
     body.text-mode .sheet { cursor: text; }
     .ftext.fmark { padding: 0; line-height: 0; }
     /* Armed palette item: the next click on the sheet places it. */
-    body.place-mode .sheet { cursor: crosshair; }
+    body.place-mode :is(.sheet, .roll, .roll *) { cursor: crosshair; }
+    /* Let go of, a note symbol loses its box; the blue name says it is still the
+       one the keyboard writes. */
+    #soundGrid .glyph.sel:not(.armed) { border-color: transparent; background: none; }
+    #soundGrid .glyph.sel .nm { color: var(--accent, #1f6feb); }
     .tgrid .glyph.armed { outline: 2px solid var(--accent, #1f6feb); outline-offset: -2px; }
     #markGrid .nm { font-size: 10px; white-space: nowrap; }
     @media print { .ftext.sel, .ftext[contenteditable="true"] { outline: none !important; } }
