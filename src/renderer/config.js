@@ -1142,6 +1142,26 @@ export const ORNAMENT_REACH = NOTE_SCALE * Math.max(
 export const STEM_ANCHOR_BELOW = GTOP;   // 72 · mandra stems rise to here
 export const STEM_ANCHOR_ABOVE = MAGY;   // 86 · taara stems hang to here
 
+// ---------- DNR ----------
+//
+// The other notation: svara LETTERS in place of golis. Every svara of a sthayi
+// stands at one height, so what is stored is one placement per sthayi. In staff
+// units, measured off the author's picture (its 655 px staff is 945 units):
+// `base` the letter's baseline, `mid` its middle, `foot` and `tip` the stem's
+// two ends — STEM_LEN apart, the DNG stem.
+export const DNR_GEOM = {
+  '-1': { base: 120.5, mid: 114, foot: 103, tip: 103 - STEM_LEN, dir: 1 },
+  0: { base: 88.8, mid: 82.4, foot: 72.4, tip: 72.4 - STEM_LEN, dir: 1 },
+  1: { base: 53.7, mid: 47.3, foot: 56.6, tip: 56.6 + STEM_LEN, dir: -1 },
+};
+export const DNR_RULE_Y = [20.5, 166];   // the dotted rules, further out than DNG's
+export const DNR_ROW_TOP = 17;           // 151 tall, as a DNG row is, so a page
+export const DNR_ROW_BOT = 168;          // holds the same number of rows
+export const DNR_SIZE = 18;              // Latin capitals, 13 units tall
+export const DNR_SIZE_INDIC = 14;        // smaller, or their signs touch the stem
+export const DNR_FONT = "Arial, 'Noto Sans Kannada', 'Noto Sans Devanagari', "
+  + "'Noto Sans Telugu', 'Noto Sans Tamil', 'Nirmala UI', sans-serif";
+
 // ---------- The repeat mark ----------
 //
 // DRAWN, like the notes and the rests — not fetched. The artwork in symbols/

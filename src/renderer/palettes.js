@@ -5,8 +5,9 @@ import { state } from './state.js';
 import {
   SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP, SVARA_TONES, SVARAS, MARKS, markSVG,
 } from './config.js';
-import { repeatGlyphSVG, render } from './notation.js';
+import { repeatGlyphSVG, render, isDNR, dnrLetter, drawNote } from './notation.js';
 import { glyphTile } from './legend.js';
+import { dropSvara } from './note-drag.js';
 import { deleteRow, connectNotes, setRaga } from './score.js';
 import { setBreakTool, isBreakTool } from './breaks.js';
 import { setRepeatTool, repeatToolState } from './repeats.js';
@@ -107,7 +108,15 @@ export function buildTones() {
   const cell = (s, inner, mk = '') => '<td data-s="' + s + '" class="' + mk + (inUse(s) ? '' : ' off') + '">' + (mk && !inUse(s) ? '' : inner) + '</td>';
   const semis = TONE_LETTER.map((_, s) => s);
   const t = document.getElementById('tonesTable');
-  t.innerHTML = '<tr>' + semis.map(s => cell(s, TONE_LETTER[s])).join('') + '</tr><tr>'
+  // The same key in DNG and DNR; only DNR's letters follow the language, as its
+  // sheet does.
+  const letter = s => {
+    if (!isDNR()) return TONE_LETTER[s];
+    const { text, sub } = dnrLetter(SVI_OF[s], SVARA_TONES[SVI_OF[s]].variant === s ? 'f' : 'o');
+    return text + (sub && '<sub>' + sub + '</sub>');
+  };
+  t.classList.toggle('dnr', isDNR());
+  t.innerHTML = '<tr>' + semis.map(s => cell(s, letter(s))).join('') + '</tr><tr>'
     + semis.map(s => cell(s, TONE_MARK[s] === 't' ? TRI_MARK : '<span class="mk-' + TONE_MARK[s] + '"></span>', 'mk')).join('') + '</tr>';
   t.title = 'Click a tone to switch it on or off. Notes already written keep their sound.';
   hoverTone(t.dataset.hover);   // the rebuild after a click must not drop the highlight
@@ -185,22 +194,42 @@ function setSelected(gridSelector, predicate) {
   });
 }
 
+// A sound symbol's tile, as the sheet would write it: a goli in DNG, in DNR the
+// letter a drop would write (dropSvara). The box is a madhya letter's, tip to foot.
+export function soundArt(sym, head) {
+  if (!isDNR()) return glyphTile(sym, { filled: head === 'f' });
+  return '<svg class="lgd-glyph" viewBox="-15 38 30 56">'
+    + drawNote(0, { svaraIndex: dropSvara({}), oct: 0, head }, sym) + '</svg>';
+}
+
+// Only the art and the tooltip, so a selected or armed tile stays so.
+function paintSounds() {
+  document.querySelectorAll('#soundGrid .glyph[data-snd]').forEach(el => {
+    const { snd, head } = el.dataset;
+    const { text, sub } = dnrLetter(dropSvara({}), head);
+    el.querySelector('.art').innerHTML = soundArt(snd, head);
+    el.title = `${el.dataset.name} — ${isDNR() ? text + sub : `${head === 'f' ? 'filled' : 'hollow'} goli`}, weight ${weightLabel(SOUND[snd].dur)}`;
+  });
+}
+
 export function buildPalettes() {
   const sounds = [
     ['bindu', 'Bindu'], ['vasu', 'Vasu'], ['praya', 'Praya'],
     ['danta', 'Danta'], ['guru', 'Guru'], ['Maguru', 'Maguru'],
   ];
-  // Each symbol twice, hollow goli then filled, drawn by the staff's own
-  // noteGlyph (via the legend's tile) — drag the one you want onto the staff.
+  // Each symbol twice, hollow goli then filled (DNR: the svara's two tones) —
+  // drag the one you want onto the staff. paintSounds() draws them.
   document.getElementById('soundGrid').innerHTML = sounds.flatMap((s, i) => ['o', 'f'].map(h =>
-    `<div class="glyph ${i === 0 && h === 'o' ? 'sel' : ''}" data-snd="${s[0]}" data-head="${h}" title="${s[1]} — ${h === 'f' ? 'filled' : 'hollow'} goli, weight ${weightLabel(SOUND[s[0]].dur)}">
-      <span class="art">${glyphTile(s[0], { filled: h === 'f' })}</span>
+    `<div class="glyph ${i === 0 && h === 'o' ? 'sel' : ''}" data-snd="${s[0]}" data-head="${h}" data-name="${s[1]}">
+      <span class="art"></span>
       <span class="nm" data-i18n="${s[1]}">${s[1]}</span>
     </div>`)).join('')
     + `<div class="glyph" data-chukki="1" title="Chukki — drag onto a note or rest: half as long again (drag again to take it off). Danta takes none.">
       <span class="art"><svg width="20" height="34" viewBox="0 0 20 34"><circle cx="10" cy="17" r="4" fill="currentColor"/></svg></span>
       <span class="nm" data-i18n="Chukki">Chukki</span>
     </div>`;
+  paintSounds();
+  document.addEventListener('score:rendered', paintSounds);   // DNG/DNR, language, last svara
 
   const rests = [
     ['rest_symbol_1', 'Bindu Rest'], ['rest_2', 'Vasu Rest'],
@@ -257,7 +286,7 @@ export function buildPalettes() {
       <span class="art">${delRowGlyph()}</span>
       <span class="nm" data-i18n="Delete row">Delete row</span>
     </div>
-    <div class="glyph" data-tool="connect" title="Connect — click this, then drag from one note to another to join them with an arc. Same note = a tie (plays as one held note); different notes = a slur. Do it again on the same two to take the arc off. Esc turns it off.">
+    <div class="glyph" data-tool="connect" title="Connect — click this, then drag from one note to another (or click one, then the other) to join them with an arc. Near a note is close enough. Same note = a tie (plays as one held note); different notes = a slur. Do it again on the same two to take the arc off. Esc turns it off.">
       <span class="art">${connectGlyph()}</span>
       <span class="nm" data-i18n="Connect">Connect</span>
     </div>
@@ -307,23 +336,60 @@ export function buildPalettes() {
     e.stopPropagation();
     deleteRow(Number(row.dataset.row));
   }, true);
-  // Connect: press on one note, let go on another.
-  const noteAt = e => {
-    const g = e.target.closest('.glyph[data-kind="note"][data-src]');
-    return g && g.dataset.src !== '' ? Number(g.dataset.src) : null;
+  // Connect: drag from one note to another, or click one and then the other
+  // (the next row, or a page further down). The NEAREST note counts, not only a
+  // press on the small goli itself, and a line shows what will be joined.
+  const JOIN_REACH = 30;   // px
+  const headOf = g => {
+    const r = (g.querySelector('circle, polygon') || g).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   };
-  let joinFrom = null;
+  const noteNear = e => {
+    let best = null, near = JOIN_REACH;
+    for (const g of score.querySelectorAll('.glyph[data-kind="note"]:not([data-src=""])')) {
+      const r = g.getBoundingClientRect();
+      const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right),
+        Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+      if (d < near) { near = d; best = g; }
+    }
+    return best;
+  };
+  const srcOf = g => (g ? Number(g.dataset.src) : null);
+  let joinFrom = null, picked = false, joinLine = null;
+  const endJoin = () => { joinFrom = null; picked = false; joinLine?.remove(); joinLine = null; };
+  const drawJoin = e => {
+    const g = score.querySelector('.glyph[data-kind="note"][data-src="' + joinFrom + '"]');
+    if (!g) return endJoin();
+    const a = headOf(g), to = noteNear(e);
+    const b = to && to !== g ? headOf(to) : { x: e.clientX, y: e.clientY };
+    if (!joinLine) {
+      joinLine = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      joinLine.setAttribute('class', 'join-line');
+      document.body.appendChild(joinLine);
+    }
+    const ring = p => '<circle cx="' + p.x + '" cy="' + p.y + '" r="10"/>';
+    joinLine.innerHTML = ring(a) + (to && to !== g ? ring(b) : '')
+      + '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"/>';
+  };
   score.addEventListener('pointerdown', e => {
-    if (state.tool !== 'connect') return;
-    joinFrom = noteAt(e);
-    if (joinFrom != null) { e.preventDefault(); e.stopPropagation(); }
+    if (state.tool !== 'connect' || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const at = srcOf(noteNear(e));
+    if (at == null) return endJoin();
+    if (joinFrom == null) joinFrom = at; else picked = true;
+    drawJoin(e);
   }, true);
+  window.addEventListener('pointermove', e => { if (joinFrom != null) drawJoin(e); });
   window.addEventListener('pointerup', e => {
-    if (state.tool !== 'connect' || joinFrom == null) return;
-    const to = noteAt(e);
+    if (joinFrom == null || e.button !== 0) return;
+    const to = srcOf(noteNear(e));
+    if (to === joinFrom && !picked) return;   // a click: it waits for the second note
     if (to != null && to !== joinFrom) connectNotes(joinFrom, to);
-    joinFrom = null;
+    endJoin();
   });
+  window.addEventListener('pointercancel', endJoin);
+  document.addEventListener('tool:changed', endJoin);
   score.addEventListener('click', e => { if (state.tool === 'connect') e.stopPropagation(); }, true);
   // Text: one click, one box, then the tool puts itself away so typing starts.
   document.querySelector('.sheet').addEventListener('click', e => {

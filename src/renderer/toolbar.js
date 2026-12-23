@@ -76,13 +76,19 @@ function setFill(fill) {
   render();
 }
 
-function setSys(sys) {
-  state.sys = sys;
+function showSys() {
   document.querySelectorAll('#notationSys .pillbtn').forEach(x =>
-    x.classList.toggle('on', x.dataset.sys === sys),
+    x.classList.toggle('on', x.dataset.sys === state.sys),
   );
+}
+
+// The same score, drawn the other way.
+function setSys(sys) {
+  setSetting('sys', sys);
+  showSys();
   buildPiano();
   buildKeyMap();
+  render();
 }
 
 export function setBpm(v) {
@@ -144,6 +150,9 @@ export function wireToolbar() {
     const b = e.target.closest('.pillbtn');
     if (b) setSys(b.dataset.sys);
   });
+  showSys();
+  // DNR's letters are in the interface language.
+  document.addEventListener('lang:changed', () => { if (state.sys === 'DNR') render(); });
 
   // octave changes coming from the sidebar grid
   document.addEventListener('oct:set', e => setOct(e.detail));

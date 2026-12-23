@@ -69,7 +69,7 @@ import { isGroupStart, boxUnits, countUnits } from './timesig.js';
 import {
   setNoteDuration, setNoteHead, setNotePitch, moveNote, nudgeNote, nudgeRoom,
   copyItem, copySection, paste,
-  removeNote, quantizeRange,
+  removeNote, quantizeRange, scoreHint,
   beginBoxTake, boxTakeOn, pickTake, dropTake, recordingAt, recordedBeats,
 } from './score.js';
 import { startMetronome, stopMetronome } from './metronome.js';
@@ -439,21 +439,23 @@ function barHTML(p) {
 // the notes played into it from their raw edges, so any of the three can be
 // changed again later — "off" puts the box back as played. A box never set
 // shows the Edit menu's Strength and Range as its starting values.
-const QUANT_PICKS = [[1, 'off — as played'], [2, 'praya ¼'], [4, 'vasu ½'], [8, 'bindu 1'], [16, 'guru 2'], [32, 'Maguru 4']];
+const QUANT_PICKS = [[1, 'off'], [2, 'praya ¼'], [4, 'vasu ½'], [8, 'bindu 1'], [16, 'guru 2'], [32, 'Maguru 4']];
 const STRENGTH_PICKS = QUANTIZE_STRENGTHS.map(s => [s, s + '%']);
 const RANGE_PICKS = QUANTIZE_RANGES.map(r => [r, !r ? 'all notes' : (r > 0 ? '> ' : '≤ ') + Math.abs(r) + ' danta']);
 const opts = (picks, cur) => picks.map(([v, l]) =>
   '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('');
-const quantHTML = (played, at) => {
+const quantHTML = (any, at) => {
   const cur = state.boxQ?.[at];
-  const off = played ? '' : ' disabled';
+  const off = any ? '' : ' disabled';
   return '<span class="sec-q" title="'
-    + (played ? 'Quantize this box: grid, Strength, Range. Moves where the notes played here start; kept with the box.'
-      : 'Nothing played into this box to quantize') + '">'
+    + (any ? 'Quantize this box: grid, Strength, Range. Moves where its notes start; kept with the box.'
+      : 'No notes in this box to quantize') + '">'
     + '<select class="sec-quant" data-q="q"' + off + '>'
     + (cur ? '' : '<option value="" selected>Quantize…</option>') + opts(QUANT_PICKS, cur?.q) + '</select>'
     + '<select class="sec-quant" data-q="s"' + off + '>' + opts(STRENGTH_PICKS, cur?.s ?? state.qStrength) + '</select>'
     + '<select class="sec-quant" data-q="r"' + off + '>' + opts(RANGE_PICKS, cur?.r ?? state.qRange) + '</select>'
+    + '<button type="button" class="sec-step sec-qgo" title="Quantize again — for notes added or moved since"'
+    + (any && cur ? '' : ' disabled') + '>Q</button>'
     + '</span>';
 };
 
@@ -569,7 +571,7 @@ export function sectionHTML(box, model, cap, nav = {}) {
     + `<span class="sec-lcd">${lcd}</span>`
     + `<button type="button" class="sec-step" data-act="copy" title="${sel ? 'Copy this note (Ctrl+C)' : 'Copy the whole box (Ctrl+C)'}">Copy</button>`
     + '<button type="button" class="sec-step" data-act="paste" title="Paste after the selected note, or into this box (Ctrl+V)">Paste</button>'
-    + quantHTML(written.some(p => state.notes[p.index]?.take), Number(box.at)) + '</div>'
+    + quantHTML(written.some(p => state.notes[p.index]?.type === 'note'), Number(box.at)) + '</div>'
     + takesHTML(Number(box.at))
     + '<div class="iedit"><div class="stime-wrap">'
     + rollHTML(model, Number(box.at), sel)
@@ -647,11 +649,18 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
   panel.querySelector('.sec-takes [data-keep]')?.addEventListener('click', e =>
     dropTake(boxAt, Number(e.target.dataset.keep), true));
   // Any of the three re-quantizes the box with all three; no grid yet, no move.
-  panel.querySelectorAll('.sec-quant').forEach(sel => sel.addEventListener('change', () => {
+  // Q does it again: picking the same grid twice is no change to a menu.
+  const requant = () => {
     const v = k => panel.querySelector('.sec-quant[data-q="' + k + '"]').value;
     if (v('q') === '') return;
-    if (!quantizeRange(boxAt, boxAt + cap, Number(v('q')), Number(v('s')), Number(v('r')))) redraw();
-  }));
+    if (!quantizeRange(boxAt, boxAt + cap, Number(v('q')), Number(v('s')), Number(v('r')))) {
+      scoreHint('Nothing to move — the notes in this box are already in place for that setting.', true);
+    }
+    // The menu still has the focus, so the panel did not rebuild itself.
+    redraw();
+  };
+  panel.querySelectorAll('.sec-quant').forEach(m => m.addEventListener('change', requant));
+  panel.querySelector('.sec-qgo')?.addEventListener('click', requant);
 
   // Everything downstream of a moved note moves with it. A sequence has no room
   // to slide one note through, so this is not decoration — it is what the edit

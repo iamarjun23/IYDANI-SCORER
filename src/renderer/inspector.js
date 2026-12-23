@@ -13,7 +13,7 @@ import {
   TOPY, BOTY, STEP, MA_INDEX, STEM_ANCHOR_ABOVE,
   STEM_ANCHOR_BELOW, toCM, isFilled,
 } from './config.js';
-import { noteY, stemMetrics, scoreRows } from './notation.js';
+import { noteY, stemMetrics, scoreRows, isDNR } from './notation.js';
 import { boxUnits, countUnits } from './timesig.js';
 import { setNoteDuration } from './score.js';
 import { setSetting } from './settings.js';
@@ -86,24 +86,27 @@ export function describeGlyph(d) {
     out += row('Value', value, 'hi');
     out += row('Weight', weight, 'hi');
     out += row('Tone', `${TONE_LETTER[semi]} — ${variant ? 'variant' : 'natural'}`);
-    out += row('Notehead', isM2 ? 'hollow triangle (M2)'
+    if (!isDNR()) out += row('Notehead', isM2 ? 'hollow triangle (M2)'
       : filled ? 'filled (goli)' : 'hollow (goli)');
     out += row('Position', `box ${box} · beat ${beatInBox}`
       + (intoBeat ? ` <span class="dim">+${intoBeat}/${cu}</span>` : ''));
-    out += row('Staff', `y = ${y} · ${led ? `${led} ledger${led > 1 ? 's' : ''}` : 'no ledger'}`);
-    // The stem is measured, not assumed: madhya keeps the fixed 0.54 cm, but
-    // mandra and taara stems run back to an anchor beside the magic line, so
-    // their length varies with how far out the goli sits. Report what is drawn.
-    const stem = stemMetrics(svi, oct, isM2);
-    const anchored = oct !== 0;
-    out += row('Stem', stem.dir === 1 ? 'up' : 'down');
-    out += row('Stem length', `${cm(stem.length)} <span class="dim">${isM2 ? 'apex' : 'edge'} → `
-      + (anchored
-        ? `anchor y=${oct < 0 ? STEM_ANCHOR_BELOW : STEM_ANCHOR_ABOVE}`
-        : `tip, fixed`)
-      + '</span>');
-    out += row('Stem width', `${mm(stem.width)}`
-      + ' <span class="dim">stem, curl, ring, goli outline</span>');
+    // Rung, ledgers and stem anchor are DNG's; a DNR letter has none of them.
+    if (!isDNR()) {
+      out += row('Staff', `y = ${y} · ${led ? `${led} ledger${led > 1 ? 's' : ''}` : 'no ledger'}`);
+      // The stem is measured, not assumed: madhya keeps the fixed 0.54 cm, but
+      // mandra and taara stems run back to an anchor beside the magic line, so
+      // their length varies with how far out the goli sits. Report what is drawn.
+      const stem = stemMetrics(svi, oct, isM2);
+      const anchored = oct !== 0;
+      out += row('Stem', stem.dir === 1 ? 'up' : 'down');
+      out += row('Stem length', `${cm(stem.length)} <span class="dim">${isM2 ? 'apex' : 'edge'} → `
+        + (anchored
+          ? `anchor y=${oct < 0 ? STEM_ANCHOR_BELOW : STEM_ANCHOR_ABOVE}`
+          : `tip, fixed`)
+        + '</span>');
+      out += row('Stem width', `${mm(stem.width)}`
+        + ' <span class="dim">stem, curl, ring, goli outline</span>');
+    }
     if (d.tie === '1') out += row('Joined', 'continues a split note', 'note');
     out += row('Source', d.src === '' ? 'derived' : `note ${+d.src + 1}`);
   } else {

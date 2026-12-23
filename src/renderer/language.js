@@ -30,7 +30,7 @@ export function openLanguagePicker() {
       `<div class="it ${state.lang === k ? 'sel' : ''}" data-lang="${k}">${LANGS[k]}</div>`
     ).join('') +
     '<div class="hr"></div>' +
-    '<div class="cw-note">Regional script shows on the piano &amp; keys when <b>DNR</b> is selected.</div>';
+    '<div class="cw-note">Regional script shows on the sheet, piano &amp; keys when <b>DNR</b> is selected.</div>';
 
   show(html, anchor, 'right');
   pop().querySelectorAll('[data-lang]').forEach(el =>

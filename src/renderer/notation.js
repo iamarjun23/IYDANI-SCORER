@@ -57,6 +57,8 @@ import {
   SVARA_RUNG, RUNGS_PER_OCTAVE,
   ROW_TOP, ROW_BOT, TIME_UNITS_PER_BEAT, GROUP_LINE_OPACITY,
   STEM_ANCHOR_ABOVE, STEM_ANCHOR_BELOW,
+  SCRIPTS, SVARA_TONES, DNR_GEOM, DNR_RULE_Y, DNR_ROW_TOP, DNR_ROW_BOT,
+  DNR_SIZE, DNR_SIZE_INDIC, DNR_FONT,
   OCTAVE_RULE_Y, OCTAVE_RULE_W, OCTAVE_RULE_DASH,
   GLYPH_W, GLYPH_W_OF, BOX_PAD, GLYPH_GAP, toCM,
   JOIN_GAP, JOIN_BOW, JOIN_BOW_MIN, JOIN_BOW_MAX, JOIN_INK_W,
@@ -929,6 +931,37 @@ export function stemMetrics(svi, oct, triangle = false) {
   return { dir, foot, tip, length: Math.abs(tip - foot), width: NOTE_INK_W };
 }
 
+// The stem and what it carries at the tip: bars, curl or ring. The same in DNG
+// and DNR — only what stands at the foot differs.
+function stemAndSign(x, footY, tipY, dir, sound, ink) {
+  const g = NOTE_GEOM[sound] || NOTE_GEOM.bindu;
+  const K = NOTE_SCALE;
+  const px = u => (u * K).toFixed(2);
+  // Artwork units back from the tip toward the head -> staff y.
+  const back = u => tipY + dir * u * K;
+  const bk = u => back(u).toFixed(2);
+  const inkW = NOTE_INK_W.toFixed(3);
+  let out = `<line x1="${x.toFixed(1)}" y1="${footY.toFixed(2)}" x2="${x.toFixed(1)}" y2="${tipY.toFixed(2)}" stroke="${ink}" stroke-width="${inkW}"/>`;
+
+  for (const b of g.bars) {
+    out += `<rect x="${(x - BAR_W * K / 2).toFixed(2)}" y="${(back(b) - BAR_H * K / 2).toFixed(2)}" width="${px(BAR_W)}" height="${px(BAR_H)}" fill="${ink}"/>`;
+  }
+  if (g.ring) {
+    out += `<circle cx="${x.toFixed(1)}" cy="${bk(g.ring.cy)}" r="${px(g.ring.r)}" fill="none" stroke="${ink}" stroke-width="${inkW}"/>`;
+  }
+  if (g.curl) {
+    // A "D": the stem is the flat side, the hook bulges RIGHT. The span is
+    // exactly 2r, so this is a true semicircle and the large-arc flag is
+    // degenerate (0). The SWEEP flag is what puts the bulge on the right, and
+    // it has to invert with `dir` — sweep runs in the positive-angle direction,
+    // so reusing one value would mirror the hook onto the wrong side of the
+    // stem as soon as the stem points the other way.
+    const sweep = dir === 1 ? 0 : 1;
+    out += `<path d="M${x.toFixed(1)} ${bk(g.curl.from)} A ${px(g.curl.r)} ${px(g.curl.r)} 0 0 ${sweep} ${x.toFixed(1)} ${bk(g.curl.to)}" fill="none" stroke="${ink}" stroke-width="${inkW}" stroke-linecap="round"/>`;
+  }
+  return out;
+}
+
 // One note: goli at the pitch, a stem of one fixed length rising out of it,
 // and whatever the symbol carries on top — duration bars, Guru's curl, or
 // Maguru's ring.
@@ -959,15 +992,11 @@ export function stemMetrics(svi, oct, triangle = false) {
 // a notehead whose fill is deliberately `none`.
 export function noteGlyph(x, y, sound, filled, dir = 1, dot = false, tip = null, triangle = false,
                           ink = STAFF.noteInk) {
-  const g = NOTE_GEOM[sound] || NOTE_GEOM.bindu;
   const K = NOTE_SCALE;
   const px = u => (u * K).toFixed(2);
 
   const goliR = GOLI_R * K;
   const tipY = tip != null ? tip : y - dir * (goliR + STEM_LEN);
-  // Artwork units back from the tip toward the goli -> staff y.
-  const back = u => tipY + dir * u * K;
-  const bk = u => back(u).toFixed(2);
 
   // NOTE_INK_W is already in staff units (0.3mm), so it is NOT scaled by K.
   const inkW = NOTE_INK_W.toFixed(3);
@@ -978,25 +1007,7 @@ export function noteGlyph(x, y, sound, filled, dir = 1, dot = false, tip = null,
   // drawn under it. Files/OCTAVES NOTES PLACMENT.svg stops every stem one head
   // short of centre for the same reason. This also makes STEM_LEN literal: the
   // drawn segment from head edge to tip is exactly the specified 0.54cm.
-  const headY = stemFoot(y, dir, triangle);
-  let out = `<line x1="${x.toFixed(1)}" y1="${headY.toFixed(2)}" x2="${x.toFixed(1)}" y2="${tipY.toFixed(2)}" stroke="${ink}" stroke-width="${inkW}"/>`;
-
-  for (const b of g.bars) {
-    out += `<rect x="${(x - BAR_W * K / 2).toFixed(2)}" y="${(back(b) - BAR_H * K / 2).toFixed(2)}" width="${px(BAR_W)}" height="${px(BAR_H)}" fill="${ink}"/>`;
-  }
-  if (g.ring) {
-    out += `<circle cx="${x.toFixed(1)}" cy="${bk(g.ring.cy)}" r="${px(g.ring.r)}" fill="none" stroke="${ink}" stroke-width="${inkW}"/>`;
-  }
-  if (g.curl) {
-    // A "D": the stem is the flat side, the hook bulges RIGHT. The span is
-    // exactly 2r, so this is a true semicircle and the large-arc flag is
-    // degenerate (0). The SWEEP flag is what puts the bulge on the right, and
-    // it has to invert with `dir` — sweep runs in the positive-angle direction,
-    // so reusing one value would mirror the hook onto the wrong side of the
-    // stem as soon as the stem points the other way.
-    const sweep = dir === 1 ? 0 : 1;
-    out += `<path d="M${x.toFixed(1)} ${bk(g.curl.from)} A ${px(g.curl.r)} ${px(g.curl.r)} 0 0 ${sweep} ${x.toFixed(1)} ${bk(g.curl.to)}" fill="none" stroke="${ink}" stroke-width="${inkW}" stroke-linecap="round"/>`;
-  }
+  let out = stemAndSign(x, stemFoot(y, dir, triangle), tipY, dir, sound, ink);
   // The notehead. M2 draws a triangle INSTEAD of the goli — same centre, same
   // ink — so nothing else about the glyph has to change: the stem still runs to
   // this point — it just stops at the apex or the base instead of the rim.
@@ -1091,11 +1102,89 @@ export function ledgerLines(x, svi, oct) {
   return out;
 }
 
+// ---------- DNR: letters in place of golis ----------
+//
+// noteY() and noteGlyph() above are DNG and stay so whichever system is on: the
+// Notation Guide draws with them. What is on the SHEET, and the palette's note
+// tiles, go through the functions below, which answer for the system in state.sys.
+
+export const isDNR = () => state.sys === 'DNR';
+
+// Sá (svaraIndex 7) closes a sthayi: it is the Sa of the next one.
+export function dnrOct(svi, oct) { return Math.max(-1, Math.min(1, oct + (svi > 6 ? 1 : 0))); }
+
+// The middle of a note's head on the sheet, and whether its stem hangs.
+export function headY(svi, oct) { return isDNR() ? DNR_GEOM[dnrOct(svi, oct)].mid : noteY(svi, oct); }
+export function stemDown(svi, oct) {
+  return isDNR() ? DNR_GEOM[dnrOct(svi, oct)].dir < 0 : stemPointsDown(svi, oct);
+}
+
+// The letter DNR writes for a note. English is TONE_LETTER, whose case tells the
+// two tones of a svara apart; the other scripts have no case, so they carry a
+// small 1 for the lower tone and 2 for the higher.
+export function dnrLetter(svi, head) {
+  const i = svi % 7;
+  const { natural, variant } = SVARA_TONES[i];
+  const semi = variant != null && isFilled(i, head) ? variant : natural;
+  if (state.lang === 'en' || !SCRIPTS[state.lang]) return { text: TONE_LETTER[semi], sub: '' };
+  return {
+    text: SCRIPTS[state.lang][i],
+    sub: variant == null ? '' : semi === Math.min(natural, variant) ? '1' : '2',
+  };
+}
+
+// The letter as drawn, and the room it takes. The widths are estimates (nothing
+// here can measure text): the widest Latin capital, and an Indic letter with its
+// vowel sign and number. In a cell narrower than that the letter shrinks.
+function dnrHead(x, n, ink, cell = Infinity) {
+  const { text, sub } = dnrLetter(n.svaraIndex, n.head);
+  const indic = text.charCodeAt(0) > 127;
+  const wide = indic ? (sub ? 27 : 20) : 15;
+  const k = Math.min(1, cell / wide);
+  const size = (indic ? DNR_SIZE_INDIC : DNR_SIZE) * k;
+  const { base } = DNR_GEOM[dnrOct(n.svaraIndex, n.oct)];
+  return {
+    right: x + wide * k / 2,
+    svg: `<text x="${x.toFixed(1)}" y="${base}" font-family="${DNR_FONT}" font-size="${size.toFixed(2)}"`
+      + ` font-weight="700" text-anchor="middle" fill="${ink}">${text}`
+      + (sub ? `<tspan font-size="${(size * 0.7).toFixed(2)}" dy="3">${sub}</tspan>` : '') + '</text>',
+  };
+}
+
+// One written note as the sheet shows it, in either system. `cell` is the room
+// it has across, which only a letter has to mind.
+export function drawNote(x, n, sound, ink = STAFF.noteInk, cell = Infinity) {
+  if (isDNR()) {
+    const g = DNR_GEOM[dnrOct(n.svaraIndex, n.oct)];
+    const letter = dnrHead(x, n, ink, cell);
+    const r = DOT_R * NOTE_SCALE;
+    return stemAndSign(x, g.foot, g.tip, g.dir, sound, ink) + letter.svg
+      + (n.dot ? `<circle cx="${(letter.right + 2 + r).toFixed(2)}" cy="${g.mid}" r="${r.toFixed(2)}" fill="${ink}"/>` : '');
+  }
+  const { svaraIndex: svi, oct } = n;
+  const y = noteY(svi, oct);
+  const variant = isFilled(svi, n.head);   // follows the raga, as playback does
+  // M2 is the one variant that is SHARP, so it cannot use the filled goli
+  // that means "lowered". Its notehead is a triangle instead.
+  const isM2 = variant && svi === MA_INDEX;
+  // One rule in every sthayi: the stem flips at the magic line, so above it
+  // the goli sits on top and the stem hangs down. Octave changes nothing
+  // here — it has already been spent on where `y` landed.
+  const dir = stemPointsDown(svi, oct) ? -1 : 1;
+  return noteGlyph(x, y, sound, variant && !isM2, dir, !!n.dot, stemTip(svi, oct), isM2, ink)
+    + (state.showNames ? svaraName(x, y, n, dir) : '');
+}
+
 // Vertical span of one note's ink, so a row can size itself to what it holds.
 // Either end can be the outermost: the stem tip reaches past the goli on the
 // stem's side, the goli past the tip on the other. Ledgers never exceed the
 // goli — the outermost ledger is at most level with it.
 function noteSpanOf(svi, oct) {
+  if (isDNR()) {
+    const { base, mid, tip } = DNR_GEOM[dnrOct(svi, oct)];
+    const top = 2 * mid - base;                     // the letter is centred on mid
+    return { top: Math.min(top, tip), bottom: Math.max(base, tip) };
+  }
   const y = noteY(svi, oct);
   const tip = stemTip(svi, oct);
   const r = GOLI_R * NOTE_SCALE;
@@ -1122,15 +1211,53 @@ function glyphSpan(n) { return noteSpanOf(n.svaraIndex, n.oct); }
 // a fixed height.
 export function rowExtent(row) {
   const MARGIN = 10;
-  let yMin = ROW_TOP;
-  let yMax = ROW_BOT;
+  let yMin = isDNR() ? DNR_ROW_TOP : ROW_TOP;
+  let yMax = isDNR() ? DNR_ROW_BOT : ROW_BOT;
   row.boxes.forEach(b => b.entries.forEach(e => {
     if (e.note.type !== 'note') return;
     const { top, bottom } = glyphSpan(e.note);
     if (top - MARGIN < yMin) yMin = top - MARGIN;
     if (bottom + MARGIN > yMax) yMax = bottom + MARGIN;
   }));
+  // The curve reaches half its bow; the ends plus that much always hold it.
+  slurArcs(row).forEach(({ y0, y1, bow }) => {
+    yMin = Math.min(yMin, Math.min(y0, y1) + Math.min(0, bow / 2) - 2);
+    yMax = Math.max(yMax, Math.max(y0, y1) + Math.max(0, bow / 2) + 2);
+  });
   return { yMin, yMax, height: yMax - yMin };
+}
+
+// The Connect arcs of a row, as { x0, y0, x1, y1, bow }. Each end sits just clear
+// of its OWN note (glyphSpan: head, stem and all), on the side the first note's
+// head is on and never inside the staff, and the curve bows far enough to pass
+// every note in between. An end on another row runs to the staff's edge.
+export function slurArcs(row) {
+  const entries = row.boxes.flatMap(b => b.entries);
+  const isNote = e => e && e.note.type === 'note';
+  const X = e => LPAD + e.x + e.w / 2;
+  const clear = GOLI_R * NOTE_SCALE + JOIN_GAP;
+  return (row.slurs || []).flatMap(({ a, b }) => {
+    const ea = a == null ? null : entries.filter(e => e.index === a).pop();
+    const eb = b == null ? null : entries.find(e => e.index === b);
+    const from = [ea, eb].find(isNote);
+    if (!from) return [];
+    const up = stemDown(from.note.svaraIndex, from.note.oct);
+    const s = up ? -1 : 1;                       // screen direction away from the staff
+    const past = up ? Math.min : Math.max;
+    const at = e => past(up ? glyphSpan(e.note).top - JOIN_GAP : glyphSpan(e.note).bottom + JOIN_GAP,
+      up ? TOPY - clear : BOTY + clear);
+    const x0 = ea ? X(ea) : LPAD, x1 = eb ? X(eb) : VW - RPAD;
+    let y0 = at(ea || eb), y1 = at(eb || ea);
+    let bow = Math.max(JOIN_BOW_MIN, Math.min(JOIN_BOW_MAX, Math.abs(x1 - x0) * JOIN_BOW));
+    // At t along the curve it stands 2t(1-t)·bow off the straight line.
+    const inside = entries.filter(e => isNote(e) && e !== ea && e !== eb && X(e) > x0 && X(e) < x1)
+      .map(e => { const t = (X(e) - x0) / (x1 - x0); return { h: 2 * t * (1 - t), over: s * (at(e) - (y0 + (y1 - y0) * t)) }; });
+    for (const { h, over } of inside) bow = Math.max(bow, Math.min(JOIN_BOW_MAX * 2, over / h));
+    // A bow that deep and still not clear: the whole arc moves out instead.
+    const lift = Math.max(0, ...inside.map(({ h, over }) => over - h * bow));
+    y0 += s * lift; y1 += s * lift;
+    return [{ x0, y0, x1, y1, bow: s * bow }];
+  });
 }
 
 // Every rest, whatever its weight, hangs in the same band, centred on GTOP —
@@ -1278,9 +1405,11 @@ function rowSVG(row, hl, at, interactive = true) {
   let s = `<svg viewBox="0 ${yMin.toFixed(1)} ${W} ${vh.toFixed(1)}"`
         + ` width="${toCM(W).toFixed(4)}cm" height="${toCM(vh).toFixed(4)}cm"`
         + ` preserveAspectRatio="xMidYMid meet">`;
-  s += `<rect x="${BX0}" y="${GTOP}" width="${RX - BX0}" height="${BOTY - GTOP}" fill="${STAFF.greenFill}"/>`;
+  const dnr = isDNR();
+  if (!dnr) s += `<rect x="${BX0}" y="${GTOP}" width="${RX - BX0}" height="${BOTY - GTOP}" fill="${STAFF.greenFill}"/>`;
   const hline = y => `<line x1="${BX0}" y1="${y}" x2="${RX}" y2="${y}" stroke="${STAFF.stroke}" stroke-width="${STAFF.strokeW}"/>`;
-  s += hline(TOPY) + hline(GTOP) + hline(MAGY) + hline(BOTY);
+  // DNR rules the top and bottom of the staff only.
+  s += (dnr ? [TOPY, BOTY] : [TOPY, GTOP, MAGY, BOTY]).map(hline).join('');
   // Transparent hit areas make an entire timing division selectable, including
   // the blank tail filled by rests. Glyphs are drawn after these so clicking a
   // note still selects the note itself. `b.x` is measured from LPAD like every
@@ -1298,12 +1427,12 @@ function rowSVG(row, hl, at, interactive = true) {
   // unconditionally — they are furniture of the sheet, not a function of what
   // the row happens to hold. They span the staff exactly like the printed
   // lines and go down before the notes, so a goli sits on top of them.
-  s += OCTAVE_RULE_Y.map(y =>
+  s += (dnr ? DNR_RULE_Y : OCTAVE_RULE_Y).map(y =>
     `<line x1="${BX0}" y1="${y}" x2="${RX}" y2="${y}" stroke="${STAFF.stroke}"`
     + ` stroke-width="${OCTAVE_RULE_W}" stroke-dasharray="${OCTAVE_RULE_DASH}"/>`).join('');
 
   const vline = (x, w) => `<line x1="${x}" y1="${TOPY}" x2="${x}" y2="${BOTY}" stroke="${STAFF.stroke}" stroke-width="${w}"/>`;
-  s += vline(BX0, STAFF.strokeW) + vline(LPAD, STAFF.strokeW) + vline(RX, STAFF.strokeW);
+  s += vline(BX0, STAFF.strokeW) + (dnr ? '' : vline(LPAD, STAFF.strokeW)) + vline(RX, STAFF.strokeW);
 
   // Box dividers. Boxes are different widths now, so these come from the
   // cumulative box edges rather than fixed quarters. The trailing edge of the
@@ -1354,7 +1483,7 @@ function rowSVG(row, hl, at, interactive = true) {
   // Drawn at note weight, not staff weight: it is a mark on the sheet like a
   // goli, not one of the ruled lines, and at hairline width it disappeared
   // against the magic line running through it.
-  s += `<circle cx="38" cy="${MAGY}" r="5" fill="none" stroke="${STAFF.noteInk}" stroke-width="${NOTE_INK_W.toFixed(3)}"/>`;
+  if (!dnr) s += `<circle cx="38" cy="${MAGY}" r="5" fill="none" stroke="${STAFF.noteInk}" stroke-width="${NOTE_INK_W.toFixed(3)}"/>`;
 
   // Repeat marks. On screen each one is a grabbable handle: a group carrying
   // its bar id, with a transparent rect over the artwork so the whole brace is
@@ -1414,8 +1543,9 @@ function rowSVG(row, hl, at, interactive = true) {
   // and read as a line drawn through the notation rather than over it.
   const joinClear = GOLI_R * NOTE_SCALE + JOIN_GAP;
   const joinY = e => {
-    const y = noteY(e.note.svaraIndex, e.note.oct);
-    return y < MAGY
+    const y = headY(e.note.svaraIndex, e.note.oct);
+    // Only DNG's flip is at the magic line: a madhya letter stands above it.
+    return (dnr ? stemDown(e.note.svaraIndex, e.note.oct) : y < MAGY)
       ? Math.min(y - joinClear, TOPY - joinClear)
       : Math.max(y + joinClear, BOTY + joinClear);
   };
@@ -1438,15 +1568,8 @@ function rowSVG(row, hl, at, interactive = true) {
     }
   });
 
-  // Connect arcs, on the side of the note they start from, clear of both ends.
-  (row.slurs || []).forEach(({ a, b }) => {
-    const ea = a == null ? null : entries.filter(e => e.index === a).pop();
-    const eb = b == null ? null : entries.find(e => e.index === b);
-    const ends = [ea, eb].filter(isNote);
-    if (!ends.length) return;
-    const ys = ends.map(joinY);
-    const y = ys[0] < MAGY ? Math.min(...ys) : Math.max(...ys);
-    s += arc(ea ? glyphX(ea) : LPAD, eb ? glyphX(eb) : RX, y);
+  slurArcs(row).forEach(({ x0, y0, x1, y1, bow }) => {
+    s += `<path class="slur" d="M${x0.toFixed(1)} ${y0.toFixed(2)} Q ${((x0 + x1) / 2).toFixed(1)} ${((y0 + y1) / 2 + bow).toFixed(2)} ${x1.toFixed(1)} ${y1.toFixed(2)}" fill="none" stroke="${STAFF.noteInk}" stroke-width="${JOIN_INK_W.toFixed(3)}" stroke-linecap="round"/>`;
   });
 
   const head = entries[0];
@@ -1495,6 +1618,8 @@ function rowSVG(row, hl, at, interactive = true) {
     // While playing in, the unplayed tail of the division is left blank rather
     // than crushed full of derived rests; they come back at the settle.
     if (interactive && e.index == null && row.boxes[e.box]?.prop) return;
+    // Recording: silence is not written until Stop, so no rests by the red line.
+    if (interactive && state.recView && n.type === 'rest' && e.at >= state.recFrom) return;
     const x = glyphX(e);
     // The entry that is SOUNDING, not merely one sharing its source index: a
     // note split across a division line is two entries with one index, and
@@ -1510,8 +1635,7 @@ function rowSVG(row, hl, at, interactive = true) {
       return;
     }
 
-    const y = noteY(n.svaraIndex, n.oct);
-    const variant = isFilled(n.svaraIndex, n.head);   // follows the raga, as playback does
+    const y = headY(n.svaraIndex, n.oct);
 
     // A key still held is not a symbol yet — its length is still being played.
     // Like a DAW's piano roll it is drawn as the head plus a bar growing to
@@ -1523,9 +1647,9 @@ function rowSVG(row, hl, at, interactive = true) {
       const hx = x0 + r + GLYPH_GAP;
       const bx = e.tie ? x0 : hx;
       const bw = Math.max(0, x0 + e.w - bx);
-      const fill = variant ? ink : 'none';
+      const fill = isFilled(n.svaraIndex, n.head) ? ink : 'none';
       s += `<g ${glyphAttrs(e)} data-held="1">`
-        + (e.tie ? '' : ledgerLines(hx, n.svaraIndex, n.oct)
+        + (e.tie ? '' : dnr ? dnrHead(hx, n, ink).svg : ledgerLines(hx, n.svaraIndex, n.oct)
           + `<circle cx="${hx.toFixed(2)}" cy="${y}" r="${r.toFixed(2)}" fill="${fill}"`
           + ` stroke="${ink}" stroke-width="${NOTE_INK_W.toFixed(3)}"/>`)
         + `<rect class="holdbar" x="${bx.toFixed(2)}" y="${(y - HOLD_BAR_H / 2).toFixed(2)}"`
@@ -1533,20 +1657,9 @@ function rowSVG(row, hl, at, interactive = true) {
         + ` fill="${STAFF.playInk}" fill-opacity="0.55"/></g>`;
       return;
     }
-    // M2 is the one variant that is SHARP, so it cannot use the filled goli
-    // that means "lowered". Its notehead is a triangle instead.
-    const isM2 = variant && n.svaraIndex === MA_INDEX;
-    const filled = isM2 ? false : variant;
     const sound = NOTE_GEOM[n.sym] ? n.sym : 'bindu';
-    s += ledgerLines(x, n.svaraIndex, n.oct);
-    // One rule in every sthayi: the stem flips at the magic line, so above it
-    // the goli sits on top and the stem hangs down. Octave changes nothing
-    // here — it has already been spent on where `y` landed.
-    const dir = stemPointsDown(n.svaraIndex, n.oct) ? -1 : 1;
-    const body = noteGlyph(x, y, sound, filled, dir, !!n.dot,
-      stemTip(n.svaraIndex, n.oct), isM2, ink)
-      + (state.showNames ? svaraName(x, y, n, dir) : '');
-    s += `<g ${glyphAttrs(e)}${active ? ' data-active="1"' : ''}>${body}</g>`;
+    if (!dnr) s += ledgerLines(x, n.svaraIndex, n.oct);
+    s += `<g ${glyphAttrs(e)}${active ? ' data-active="1"' : ''}>${drawNote(x, n, sound, ink, e.w - 2)}</g>`;
   });
 
   // Hit areas for the Break tool — one per division, carrying the box ordinal
@@ -1782,7 +1895,7 @@ function playheadIn(row) {
 function rowMarkup(rows, i) {
   const next = rows[i + 1];
   // The raga too: it decides filled or hollow for every note still on 'auto'.
-  const key = [i, JSON.stringify(state.raga), state.lastBreak, state.showNames ? 1 : 0, state.selBar, boxUnits(),
+  const key = [i, state.sys, state.lang, JSON.stringify(state.raga), state.recView ? state.recFrom : '', state.lastBreak, state.showNames ? 1 : 0, state.selBar, boxUnits(),
     groupEdges().join(), next && next.brk ? next.brkOrd : '',
     playheadIn(rows[i]) ? `${state.hlIndex}|${state.hlAt}` : '', JSON.stringify(rows[i])].join('\u0002');
   let html = markupCache.get(key);

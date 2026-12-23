@@ -52,8 +52,19 @@ export function installKeyboard() {
       return;
     }
 
-    if (e.repeat) return;
     const k = e.key.toLowerCase();
+    // Typing in a text field (the sheet's Title) is text: Space, Backspace and
+    // the letters are the field's, and so is its own undo. App shortcuts such as
+    // Ctrl+S still work there. A number field keeps only what it can hold, so a
+    // letter still plays while the tempo box has the focus.
+    const field = e.target;
+    if (field?.isContentEditable || field?.tagName === 'TEXTAREA'
+      || (field?.tagName === 'INPUT' && /^(text|search|number)$/.test(field.type))) {
+      const app = (e.ctrlKey || e.metaKey) && k !== 'z' && k !== 'y';
+      if (!app && !(field.type === 'number' && /^[a-z ]$/.test(k))) return;
+    }
+
+    if (e.repeat) return;
 
     // shortcuts
     if (e.ctrlKey || e.metaKey) {

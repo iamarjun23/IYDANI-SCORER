@@ -49,6 +49,9 @@ const DEFAULTS = {
   midiDevices: {},
   // The interface language — see i18n.js. A preference, not score data.
   lang: 'en',
+  // The notation the sheet is drawn in: DNG golis or DNR letters. A view of the
+  // same score, so a preference and not score data.
+  sys: 'DNG',
   // The sheet as A4 pages (true) or one continuous strip — see pageLayout().
   pageView: true,
   // The right rail's section panel minimized to a strip — see inspector.js.
@@ -72,6 +75,7 @@ const ALLOWED = {
   midiSyncOffset: cleanOffset,
   midiDevices: cleanDevices,
   lang: ['en', 'kn', 'hi', 'te', 'ta'],
+  sys: ['DNG', 'DNR'],
   pageView: [true, false],
   railMin: [true, false],
 };

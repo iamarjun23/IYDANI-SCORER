@@ -179,7 +179,7 @@ export const state = {
   // Legend: write each note's svara name beside its goli, on the sheet itself.
   // Off by default — it is a reading aid, not part of the notation.
   showNames: false,
-  sys: 'DNG',     // 'DNG' uses English svara labels, 'DNR' uses regional script
+  sys: 'DNG',     // 'DNG' draws golis, 'DNR' svara letters in the chosen script
   lang: 'en',
   pageView: true,
 

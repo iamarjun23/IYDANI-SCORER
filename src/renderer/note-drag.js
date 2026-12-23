@@ -13,11 +13,11 @@
 
 import { state } from './state.js';
 import {
-  VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, SOUND, REST_MAP,
-  SVARAS, SCRIPTS, TONE_LETTER, MA_INDEX, NOTE_GEOM, semiOf, hasVariant, isFilled, scaleFilled,
+  VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, SOUND, REST_MAP, DNR_GEOM,
+  SVARAS, SCRIPTS, TONE_LETTER, NOTE_GEOM, semiOf, hasVariant, isFilled, scaleFilled,
 } from './config.js';
 import {
-  scoreRows, unitAtX, noteY, noteGlyph, restMark, ledgerLines, stemTip, stemPointsDown,
+  scoreRows, unitAtX, headY, drawNote, isDNR, restMark, ledgerLines,
 } from './notation.js';
 import { placeAt, toggleChukki } from './score.js';
 import { addMarkAt } from './texts.js';
@@ -33,7 +33,13 @@ let swallowClick = false;
 // The nearest writable rung to a y in row units — the inverse of noteY().
 // The dead rung (3, the magic line and its echoes) goes to whichever
 // neighbour is nearer; anything past the three sthayis clamps to their ends.
-export function pitchAtY(y) {
+// In DNR a whole sthayi stands at one height, so height gives only the sthayi
+// and the svara is the one already in hand (dropSvara).
+export function pitchAtY(y, svi = 0) {
+  if (isDNR()) {
+    const edge = (a, b) => (DNR_GEOM[a].mid + DNR_GEOM[b].mid) / 2;
+    return { svi, oct: y < edge(0, 1) ? 1 : y > edge(0, -1) ? -1 : 0 };
+  }
   const half = STEP / 2;
   const raw = (BOTY + half - y) / half;
   let pos = Math.round(raw);
@@ -52,6 +58,15 @@ export function headFor(svi, shift, src = null) {
   const base = src ? isFilled(src.svaraIndex, src.head) : scaleFilled(svi);
   const filled = shift ? !base : base;
   return filled && hasVariant(svi) ? 'f' : 'o';
+}
+
+// The svara a DNR drop writes: the moved note's own, or for a palette symbol the
+// last one written (Sa on an empty sheet).
+// shortcut: "last written" is the last note of the score; keep the entry order if
+// a drop into the middle of a song should follow the svara typed there.
+export function dropSvara(d) {
+  const n = d.from != null ? state.notes[d.from] : state.notes.findLast(x => x.type === 'note');
+  return n ? n.svaraIndex % 7 : 0;
 }
 
 // The goli a drop starts from: the moved note's own, or the palette glyph's.
@@ -100,7 +115,7 @@ function targetAt(e) {
   const y = best.vy + (e.clientY - best.rect.top) * best.ky;
   // A moved note keeps where on it it was grabbed — by the stem, the pitch
   // would otherwise jump to the rung under the pointer.
-  const pitch = drag.rest ? null : pitchAtY(y - (drag.grabDy || 0));
+  const pitch = drag.rest ? null : pitchAtY(y - (drag.grabDy || 0), dropSvara(drag));
   return { unit, best, x: best.rect.left + (LPAD + bx) * best.k, pitch };
 }
 
@@ -114,12 +129,8 @@ function glyphSVG(t, e) {
   const src = dragSrc(drag);
   const head = headFor(svi, e.shiftKey, src);
   const sym = NOTE_GEOM[src ? src.sym : drag.sym] ? (src ? src.sym : drag.sym) : 'bindu';
-  const variant = head === 'f';
-  const isM2 = variant && svi === MA_INDEX;
-  const dir = stemPointsDown(svi, oct) ? -1 : 1;
-  return ledgerLines(GW / 2, svi, oct)
-    + noteGlyph(GW / 2, noteY(svi, oct), sym, variant && !isM2, dir, !!(src && src.dot),
-      stemTip(svi, oct), isM2, ink);
+  return (isDNR() ? '' : ledgerLines(GW / 2, svi, oct))
+    + drawNote(GW / 2, { svaraIndex: svi, oct, head, dot: !!(src && src.dot) }, sym, ink);
 }
 
 function show(e, t) {
@@ -142,7 +153,7 @@ function show(e, t) {
   const { svi, oct } = t.pitch;
   const head = headFor(svi, e.shiftKey, dragSrc(drag));
   nm.style.left = `${(GW / 2) * k + 10}px`;
-  nm.style.top = `${(noteY(svi, oct) - t.best.vy) / t.best.ky - 22}px`;
+  nm.style.top = `${(headY(svi, oct) - t.best.vy) / t.best.ky - 22}px`;
   nm.textContent = `${STHAYI[oct + 1]} ${SCRIPTS.en[svi]} (${TONE_LETTER[semiOf(svi, head)]})`;
   const key = `${svi}:${oct}:${head}`;
   if (key !== drag.lastKey) {
@@ -319,7 +330,7 @@ export function installNoteDrag() {
     if (n && svg) {
       const r = svg.getBoundingClientRect();
       const vb = svg.viewBox.baseVal;
-      grabDy = vb.y + (e.clientY - r.top) * (vb.height / (r.height || 1)) - noteY(n.svaraIndex, n.oct);
+      grabDy = vb.y + (e.clientY - r.top) * (vb.height / (r.height || 1)) - headY(n.svaraIndex, n.oct);
     }
     begin({ from: Number(g.dataset.src), grabDy }, e);
   });

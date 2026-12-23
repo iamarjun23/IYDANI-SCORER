@@ -253,8 +253,12 @@ function resize(index, patch) {
   const anchor = anchorAfter(notes, unitsBefore(index));
   notes[index] = { ...note, ...patch };         // a stand-in while the section is checked
   if (!holdAnchor(notes, anchor, index + 1)) return sectionFull();
+  pushHist();                                   // before the note itself changes, or undo keeps the new length
   notes[index] = Object.assign(note, patch);
-  return commit(notes);
+  state.notes.splice(0, state.notes.length, ...notes);
+  state.preset = null;
+  render();
+  return true;
 }
 
 // The palette's Chukki dropped on a note or a written rest: half as long again,
@@ -263,7 +267,7 @@ export function toggleChukki(index) {
   const n = state.notes[index];
   const sound = n && (n.type === 'rest' ? REST_MAP[n.sym] : n.sym);
   if (!sound) return false;
-  if (!DOTTABLE.includes(sound)) { hint('Danta takes no chukki.'); return false; }
+  if (!DOTTABLE.includes(sound)) { scoreHint('Danta takes no chukki.'); return false; }
   const dot = !n.dot;
   return resize(index, { dot, dur: SOUND[sound].dur * (dot ? DOT_MULT : 1) });
 }
@@ -318,8 +322,30 @@ function holdAnchor(notes, anchor, lo) {
   return true;
 }
 
-function commit(notes) {
+// CONNECT arcs belong to two NOTES, but are stored as a count from the first to
+// the second (`slur`), so any edit that adds, removes or reorders notes has to
+// count them again. Call after pushHist(), with the list as it was and as it is
+// going to be; `moved` is [note, its replacement] when a drag swapped the object.
+// An arc that lost either end goes.
+function keepArcs(old, notes, moved = []) {
+  const now = n => notes.indexOf(n === moved[0] ? moved[1] : n);
+  const arcs = [];
+  old.forEach((n, i) => {
+    const end = slurEnd(old, i);
+    if (end >= 0) arcs.push([now(n), now(old[end])]);
+  });
+  old.forEach(n => { delete n.slur; });
+  if (moved[1]) delete moved[1].slur;
+  for (const [x, y] of arcs) {
+    if (x < 0 || y < 0) continue;
+    const a = Math.min(x, y), b = Math.max(x, y);   // dragged past each other
+    notes[a].slur = notes.slice(a + 1, b + 1).filter(n => n.type === 'note').length;
+  }
+}
+
+function commit(notes, moved) {
   pushHist();
+  keepArcs(state.notes, notes, moved);
   state.notes.splice(0, state.notes.length, ...notes);
   state.preset = null;
   render();
@@ -327,13 +353,13 @@ function commit(notes) {
 }
 
 function sectionFull() {
-  hint('This section is full — remove or shorten something in it first.');
+  scoreHint('This section is full — remove or shorten something in it first.');
   return false;
 }
 
 // A short line at the bottom of the window, gone after a few seconds.
 let hintTimer = null;
-function hint(text, ok = false) {
+export function scoreHint(text, ok = false) {
   const el = document.getElementById('hint');
   if (!el) return;
   el.textContent = text;
@@ -505,7 +531,7 @@ const bare = n => { const { take, slur, ...rest } = n; return rest; };  // a tak
 export function copyItem(index) {
   if (!state.notes[index]) return false;
   clip = { kind: 'note', items: [bare(state.notes[index])] };
-  hint('Copied — click where it should follow and press Ctrl+V.', true);
+  scoreHint('Copied — click where it should follow and press Ctrl+V.', true);
   return true;
 }
 
@@ -540,7 +566,7 @@ export function copySection(at) {
   const cap = boxUnits();
   if (u % cap) items.push(...padRests(cap - (u % cap), u % TIME_UNITS_PER_BEAT));
   clip = { kind: 'section', items };
-  hint('Section copied — open another section and press Ctrl+V to paste it after.', true);
+  scoreHint('Section copied — open another section and press Ctrl+V to paste it after.', true);
   return true;
 }
 
@@ -657,6 +683,7 @@ export function insertIndexAt(notes, unit) {
 // one undo.
 export function placeAt(item, unit, from = null) {
   const notes = state.notes.slice();
+  const old = from != null ? notes[from] : null;
   const u = Math.max(0, Math.round(Number(unit) || 0));
   let put = item;
   if (from != null) {
@@ -670,7 +697,7 @@ export function placeAt(item, unit, from = null) {
       if (put.svaraIndex === moving.svaraIndex && put.oct === moving.oct
         && put.head === moving.head) return false;
       notes[from] = put;
-      return commit(notes);
+      return commit(notes, [moving, put]);
     }
     notes.splice(from, 1, ...padRests(len, start % TIME_UNITS_PER_BEAT));
   }
@@ -679,7 +706,7 @@ export function placeAt(item, unit, from = null) {
   // start) — a bindu dropped on a short rest fills the longer rest before it.
   const out = insertInSection(notes, u, put)
     ?? insertInSection(notes, silenceStart(notes, u), put);
-  return out ? commit(out) : sectionFull();
+  return out ? commit(out, old ? [old, put] : undefined) : sectionFull();
 }
 
 // Start of the run of rests that ends at (or runs through) `u`, inside the
@@ -751,6 +778,7 @@ export function deleteRow(i) {
     return true;
   }
   pushHist();
+  keepArcs(state.notes, keep);
   state.notes.splice(0, state.notes.length, ...keep);
   state.bars = (state.bars || []).filter(b => b.unit < from || b.unit >= to)
     .map(b => (b.unit >= to ? { ...b, unit: b.unit - removed } : b));
@@ -796,12 +824,7 @@ export function removeNote(index) {
   if (!note) return false;
   const anchor = anchorAfter(state.notes, unitsBefore(index));
   pushHist();
-  // An arc ending on this note goes with it; one reaching past it counts one fewer.
-  if (note.type === 'note') state.notes.forEach((n, i) => {
-    if (i >= index || !n.slur) return;
-    const end = slurEnd(state.notes, i);
-    if (end === index) delete n.slur; else if (end > index) n.slur--;
-  });
+  keepArcs(state.notes, state.notes.filter(n => n !== note));
   const rests = note.type === 'rest' ? []
     : padRests(unitsOfNote(note), unitsBefore(index) % TIME_UNITS_PER_BEAT);
   state.notes.splice(index, 1, ...rests);
@@ -1278,8 +1301,8 @@ export function onMetronomeTick(heardAt) {
 // coarse grid. One undo for the lot; false when nothing moved.
 export function requantizeTakes() {
   const before = JSON.stringify(state.notes);
-  const ids = new Set(state.notes.filter(n => n.take).map(n => n.take.id));
-  ids.forEach(requantizeTake);
+  const ids = new Set(state.notes.filter(n => n.take && n.take.id !== TYPED).map(n => n.take.id));
+  ids.forEach(id => requantizeTake(id));
   const after = state.notes;
   if (JSON.stringify(after) === before) return false;
   state.notes = JSON.parse(before);
@@ -1290,7 +1313,35 @@ export function requantizeTakes() {
   return true;
 }
 
-function requantizeTake(id) {
+// The take id of a typed note quantized in its box. Record quantize (the Edit
+// menu) re-snaps recordings only, so it leaves these alone.
+const TYPED = 'typed';
+
+// HUMAN TIMING: where the player MEANT each note of a take, from its raw onsets.
+// Nobody lands exactly on the grid, so the take as a whole says which grid it is
+// on — the coarsest of bindu, vasu and praya that three quarters of its notes
+// sit close to — and a note too far from that one takes the next finer grid, so
+// one off-beat note stays off the beat. Two keys about a danta apart are a run
+// of dantas and keep their own places. Null-safe: a take always gets an answer.
+export function humanOnsets(ons, danta = entryBeatMs() / TIME_UNITS_PER_BEAT) {
+  // How far off a line still counts as on it: 120 ms, at least a danta, and
+  // never more than a quarter of the grid.
+  const near = (on, q) => Math.abs(snap(on, q) - on) <= Math.min(q / 4, Math.max(1, 120 / danta));
+  const top = [8, 4, 2].find(q => ons.filter(on => near(on, q)).length >= ons.length * 0.75) ?? 2;
+  let prev = -Infinity;
+  return ons.map((on, k) => {
+    let q = top;
+    while (q > 2 && !near(on, q)) q /= 2;
+    if (on - (ons[k - 1] ?? -Infinity) < 1.5 || (ons[k + 1] ?? Infinity) - on < 1.5) q = 1;
+    prev = Math.max(prev + MIN_HOLD_UNITS, snap(on, q));
+    return prev;
+  });
+}
+// A gap this short before the next note is the finger lifting, not a rest.
+const LIFT_UNITS = 2;
+
+// With `human`, the take is lined up by humanOnsets() instead of the grid.
+function requantizeTake(id, human = false) {
   const notes = state.notes;
   const first = notes.findIndex(n => n.take?.id === id);
   let last = notes.length - 1;
@@ -1314,13 +1365,15 @@ function requantizeTake(id) {
     n.take.from += shift;
     if (n.take.off != null) n.take.off += shift;
   }
-  const ons = played.map(n => qOn(n.take.on));
+  const ons = human ? humanOnsets(played.map(n => n.take.on)) : played.map(n => qOn(n.take.on));
   let cursor = unitsBefore(start);
   const out = [];
   played.forEach((n, k) => {
     const on = Math.max(cursor, ons[k]);
     if (on > cursor) out.push(...padRests(on - cursor, cursor % TIME_UNITS_PER_BEAT));
-    let len = n.take.off != null ? quantizedEnd(n.take.on, n.take.off) - on : unitsOfNote(n);
+    let len = n.take.off == null ? unitsOfNote(n)
+      : human ? Math.round(n.take.off - n.take.on) : quantizedEnd(n.take.on, n.take.off) - on;
+    if (human && k + 1 < played.length && ons[k + 1] - on - len <= LIFT_UNITS) len = ons[k + 1] - on;
     // Legato: still held when the next key went down, so it ends where that
     // note now starts, wherever quantize put the two.
     if (k + 1 < played.length && n.take.off >= played[k + 1].take.on) len = ons[k + 1] - on;
@@ -1340,9 +1393,11 @@ function requantizeTake(id) {
 // region. Only the played notes that START in [from, to) move, from the raw
 // edges they kept; everything before and after stays exactly where it is, so
 // a division quantized at bindu keeps that while its neighbour is at vasu.
-// The division's own span is fixed: a note snapped to its end is cut there.
-// Notes typed rather than played (no take) sit still, and nothing moves past
-// them. One undo; false when nothing moved.
+// The division's own span is fixed: it is exactly as long afterwards, and the
+// grid is counted from its start, so a 5-beat box has its lines where it begins.
+// A note typed rather than played gets raw edges the first time — where it stands
+// now — so it moves like the rest and "off" puts it back. The later half of a
+// split note (`tie`) sits still. One undo; false when nothing moved.
 //
 // `s` and `r` are the box's Strength and Range. The three are kept in
 // state.boxQ[from], so the box shows them and can be re-quantized from the raw
@@ -1353,6 +1408,32 @@ export function quantizeRange(from, to, q, s = state.qStrength, r = state.qRange
   const moved = quantizeNotes(from, to, q, s, r);
   if (!moved) (state.boxQ ||= {})[from] = { q, s, r };
   return moved;
+}
+
+// Where each note of a division starts, for raw onsets `ons` counted from the
+// division's start. The staff holds one note at a time, so two notes cannot share
+// a grid line: the nearer one gets it and the other takes the next finer grid, as
+// does a note whose line is outside [lo, hi). Always in order, a danta apart, with
+// room before `end`. Returns [start, grid] per note; `fixed` ones do not move.
+function boxOnsets(ons, fixed, q, s, r, lo, hi, end) {
+  const g = ons.map((_, k) => (fixed[k] ? 1 : q));
+  const off = k => Math.abs(qMove(ons[k], g[k], s, r));
+  let pos;
+  for (let again = true; again;) {
+    again = false;
+    pos = ons.map((on, k) => qOn(on, g[k], s, r));
+    for (let k = 0; k < pos.length && !again; k++) {
+      let a = -1;
+      if (pos[k] < lo || pos[k] >= hi) a = k;
+      if (g[a] > 1) { g[a] /= 2; again = true; break; }
+      if (!(pos[k] >= pos[k + 1])) continue;
+      a = g[k + 1] <= 1 || (g[k] > 1 && off(k) > off(k + 1)) ? k : k + 1;
+      if (g[a] > 1) { g[a] /= 2; again = true; }
+    }
+  }
+  for (let k = 0; k < pos.length; k++) pos[k] = Math.max(pos[k], k ? pos[k - 1] + MIN_HOLD_UNITS : lo);
+  for (let k = pos.length - 1; k >= 0; k--) pos[k] = Math.min(pos[k], (pos[k + 1] ?? end) - MIN_HOLD_UNITS);
+  return pos.map((p, k) => [p, g[k]]);
 }
 
 function quantizeNotes(from, to, q, s, r) {
@@ -1366,39 +1447,48 @@ function quantizeNotes(from, to, q, s, r) {
   if (notes[first].type === 'note' && starts[first] < from) first++;
   let last = first - 1;
   while (last + 1 < notes.length && starts[last + 1] < to) last++;
-  if (last < first || !notes.slice(first, last + 1).some(n => n.take)) return false;
+  if (last < first || !notes.slice(first, last + 1).some(n => n.type === 'note')) return false;
   const end = starts[last] + unitsOfNote(notes[last]);
   const before = JSON.stringify(notes);
+  const page = ns => JSON.stringify(ns.map(({ take, ...n }) => n));   // what is drawn and played
+  const was = page(notes);
 
   // Raw edges, moved along with any edit ahead of the note since it was played.
   const items = notes.slice(first, last + 1).map((n, k) => {
     if (n.type !== 'note') return null;
     const at = starts[first + k];
-    if (!n.take) return { n, on: at, fixed: true };
+    if (n.tie) return { n, on: at, fixed: true };
+    const units = unitsOfNote(n);
+    n.take ||= { id: TYPED, from: at, on: at, off: at + units, at, len: units };
+    // Its length was edited since: that is the length now.
+    if (n.take.len != null && n.take.len !== units) n.take.off = n.take.on + units;
     const shift = at - n.take.at;
     n.take.on += shift; n.take.from += shift;
     if (n.take.off != null) n.take.off += shift;
-    return { n, on: qOn(n.take.on, q, s, r) };
+    return { n, on: n.take.on };
   }).filter(Boolean);
+  boxOnsets(items.map(it => it.on - from), items.map(it => it.fixed), q, s, r,
+    Math.max(0, starts[first] - from), to - from, end - from)
+    .forEach(([on, g], k) => { items[k].on = on + from; items[k].g = g; });
   let cursor = starts[first];
   const out = [];
   items.forEach((it, k) => {
     const next = items[k + 1];
     const limit = next ? next.on : end;
-    const on = it.fixed ? Math.max(cursor, it.on) : Math.min(Math.max(cursor, it.on), limit - MIN_HOLD_UNITS);
+    const on = it.on;
     if (on > cursor) out.push(...padRests(on - cursor, cursor % TIME_UNITS_PER_BEAT));
     const t = it.n.take;
-    let len = it.fixed || t.off == null ? unitsOfNote(it.n) : quantizedEnd(t.on, t.off, q, s, r) - on;
+    let len = it.fixed || t.off == null ? unitsOfNote(it.n) : quantizedEnd(t.on - from, t.off - from, it.g, s, r) + from - on;
     if (!it.fixed && next && t.off >= (next.n.take?.on ?? Infinity)) len = next.on - on;
-    if (!it.fixed) len = Math.max(t.min ?? 0, MIN_HOLD_UNITS, Math.min(len, Math.max(MIN_HOLD_UNITS, limit - on)));
+    len = Math.min(limit - on, Math.max(it.fixed ? 0 : t.min ?? 0, MIN_HOLD_UNITS, len));   // the box never grows
     writeUnits(it.n, len);
-    if (t) t.at = on;
+    if (t && !it.fixed) { t.at = on; t.len = len; }
     out.push(it.n);
     cursor = on + len;
   });
   if (end > cursor) out.push(...padRests(end - cursor, cursor % TIME_UNITS_PER_BEAT));
   notes.splice(first, last - first + 1, ...out);
-  if (JSON.stringify(notes) === before) return false;
+  if (page(notes) === was) return false;
   const after = state.notes;
   state.notes = JSON.parse(before);
   pushHist();
@@ -1516,6 +1606,7 @@ export function clearAll() {
 
 export function deleteLast() {
   pushHist();
+  keepArcs(state.notes, state.notes.slice(0, -1));
   state.notes.pop();
   render();
 }
@@ -1587,6 +1678,7 @@ export function beginBoxTake(at) {
     beats: 0,                                  // metronome clicks heard since recording opened
   };
   state.recView = recordingView;
+  state.recFrom = boxTake.at;   // no rests drawn from here on while it runs (rowSVG)
 }
 export const boxTakeOn = () => !!boxTake;
 export const recordedBeats = () => boxTake?.beats ?? 0;
@@ -1656,7 +1748,12 @@ function swapBoxes(at, span, items, notes = state.notes) {
   });
   if (own.length && (first !== start || last > stop || (last < stop && own[own.length - 1] !== notes.length - 1))) return false;
   if (!own.length && u < start) notes.push(...padRests(start - u, u % TIME_UNITS_PER_BEAT));
-  notes.splice(own.length ? own[0] : notes.length, own.length, ...items.map(n => ({ ...n })));
+  const old = notes.slice();
+  // Copies, raw edges included: quantizing what is on the sheet must not
+  // rewrite the take it came from.
+  notes.splice(own.length ? own[0] : notes.length, own.length,
+    ...items.map(n => (n.take ? { ...n, take: { ...n.take } } : { ...n })));
+  keepArcs(old, notes);
   return true;
 }
 
@@ -1682,10 +1779,16 @@ export function finishBoxTake() {
   state.recView = null;
   if (!t) return false;
   const cap = boxUnits();
+  // Quantize off: work out the timing from the playing. A grid the user picked
+  // has already placed the notes.
+  if (quantum() <= 1) {
+    new Set(state.notes.slice(t.len).filter(n => n.take).map(n => n.take.id))
+      .forEach(id => requantizeTake(id, true));
+  }
   const pass = passOf(t, stop);
   state.notes.splice(t.len);
   state.hist.length = state.hist.lastIndexOf(t.top) + 1;   // the pass's own steps go
-  hint(`Recorded ${t.beats} metronome beat${t.beats === 1 ? '' : 's'}.`, true);
+  scoreHint(`Recorded ${t.beats} metronome beat${t.beats === 1 ? '' : 's'}.`, true);
   if (!pass.played) { render(); return false; }            // nothing played
   const takes = (state.boxTakes ||= {});
   const entry = takes[t.at] || { takes: [], pick: 0, span: 0 };
@@ -1702,7 +1805,7 @@ export function finishBoxTake() {
   const items = slice(pass.items, 0, span * cap);
   if (!swapBoxes(t.at, span, items)) {
     render();
-    hint('A note runs over the edge of the recorded boxes — the take was not put in.');
+    scoreHint('A note runs over the edge of the recorded boxes — the take was not put in.');
     return false;
   }
   state.hist.push(t.before);

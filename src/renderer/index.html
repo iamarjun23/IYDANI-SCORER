@@ -1660,7 +1660,11 @@
       pointer-events: none
     }
 
-    body.connect-mode #score .glyph[data-kind="note"] { cursor: crosshair; }
+    body.connect-mode #score { cursor: crosshair; }
+    .join-line {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 90;
+      pointer-events: none; fill: none; stroke: var(--accent, #1f6feb); stroke-width: 2
+    }
     #score .glyph.chukki-to {
       outline: 2px solid var(--accent);
       outline-offset: 2px
@@ -2111,6 +2115,10 @@
     table.tones .mk {
       height: 22px
     }
+
+    /* DNR's letters may be Kannada, Hindi, Telugu or Tamil. */
+    table.tones.dnr td { font-family: Arial, "Noto Sans Kannada", "Noto Sans Devanagari", "Noto Sans Telugu", "Noto Sans Tamil", sans-serif; white-space: nowrap; }
+    table.tones.dnr sub { font-size: .65em; line-height: 0; }
 
     /* One click switches a tone; the hovered column lights as one target. */
     table.tones td.hov { background: #f2dc6b; }
