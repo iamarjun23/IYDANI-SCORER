@@ -18,7 +18,7 @@ const SIZES = [12, 16, 22];
 const MARK_SIZES = [16, 24, 34];
 const layer = () => {
   const sheet = document.querySelector('.sheet');
-  let l = sheet.querySelector(':scope > .text-layer');
+  let l = [...sheet.children].find(c => c.matches('.text-layer'));
   if (!l) {
     l = document.createElement('div');
     l.className = 'text-layer';
@@ -39,6 +39,7 @@ let selected = null;   // the text object, kept by identity like the notes
 export function renderTexts() {
   const l = layer();
   if (l.contains(document.activeElement)) return;   // never under the cursor
+  if (!l.firstChild && !state.texts?.length) return;
   l.innerHTML = '';
   (state.texts || []).forEach(t => {
     const d = document.createElement('div');

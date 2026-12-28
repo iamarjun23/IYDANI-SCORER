@@ -104,8 +104,10 @@ export function normaliseTala(raw) {
   const m = parseMetre(Array.isArray(raw.groups) && raw.groups.length ? formulaOf(raw.groups) : raw.formula,
     raw.denom ?? 4, MAX_TS_BEATS);
   if (!m) return null;
-  const key = String(raw.key || '').trim();
-  const label = String(raw.label || '').trim() || formulaOf(m.groups);
+  // Both can come from somebody else's file and are written into markup.
+  const clean = v => String(v || '').replace(/[<>"]/g, '').trim();
+  const key = clean(raw.key);
+  const label = clean(raw.label) || formulaOf(m.groups);
   return {
     key: key || null,
     label,
@@ -135,9 +137,14 @@ export function allTalas() {
   return out;
 }
 
+// Looked up on its own, not through allTalas(): the drawing code asks for the
+// metre many times per row, and building every tala each time was the largest
+// single script cost of a keystroke on a long score.
 export function talaDef(key) {
-  const all = allTalas();
-  return all[key] || all.chatusra || {
+  if (isCustom(key)) return { denom: 4, ...customs[key], key, custom: true };
+  const k = isBuiltin(key) ? key : 'chatusra';
+  if (isBuiltin(k)) return { denom: 4, ...TALAS[k], key: k, custom: false };
+  return {
     key: 'chatusra', label: 'CHATUSRA', formula: String(BOX_CAPACITY), denom: 4,
     beats: BOX_CAPACITY, groups: [BOX_CAPACITY], custom: false,
   };

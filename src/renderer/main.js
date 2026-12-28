@@ -2,23 +2,21 @@
 // listener that doesn't belong to a specific module, and seeds the first
 // open document.
 
-import { state, docs, getActiveDoc } from './state.js';
-import { BPM, safeScore } from './config.js';
+import { state, scoreOf } from './state.js';
 import { render, updateSheetMeta, KEY_NAMES } from './notation.js';
 import { show, hide, pop } from './popover.js';
 import { openTimeSigPicker } from './timesig-ui.js';
 import { updateUndoButtons } from './history.js';
-import { clearBars, loadPreset } from './score.js';
+import { clearBars, presetDoc } from './score.js';
 import { initTones, buildPalettes } from './palettes.js';
 import { buildPiano, buildSpanPicker, buildMidiKeyPicker } from './piano.js';
 import { buildKeyMap, installKeymapUI } from './keymap.js';
-import { loadBinds, applyBinds, saveBinds } from './keybinds.js';
-import { buildTabs, saveDoc, restoreDocs, initAutosave, onFileSaved } from './tabs.js';
-import { setThemeIcon, toggleTheme } from './theme.js';
+import { loadBinds, applyBinds } from './keybinds.js';
+import { buildTabs, saveDoc, openDoc, restoreDocs, initAutosave, onFileSaved } from './tabs.js';
+import { applyTheme, toggleTheme } from './theme.js';
 import { wireMenus, updateTalaLine, fitPage } from './menus.js';
 import { wireToolbar, setBpm } from './toolbar.js';
 import { openLanguagePicker, refreshLanguage } from './language.js';
-import { l10n } from './i18n.js';
 import { installKeyboard } from './keyboard.js';
 import { installDismiss } from './popover.js';
 import { initUpdater } from './updater-ui.js';
@@ -57,69 +55,10 @@ function wireHeaderButtons() {
   document.getElementById('langBtn').addEventListener('click', openLanguagePicker);
 }
 
-function initNetworkIndicator() {
-  const el = document.getElementById('netStatus');
-  if (!el) return;
-  const txt = el.querySelector('.net-text');
-
-  async function checkRealConnectivity() {
-    if (!navigator.onLine) {
-      return false;
-    }
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-
-      await fetch('https://clients3.google.com/generate_204', {
-        method: 'HEAD',
-        mode: 'no-cors',
-        cache: 'no-store',
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-      return true;
-    } catch (err) {
-      return false;
-    }
-  }
-
-  async function update() {
-    online = await checkRealConnectivity();
-    paint();
-  }
-
-  // Split from the check so a language change repaints without waiting on the
-  // network.
-  let online = true;
-  function paint() {
-    el.classList.toggle('offline', !online);
-    txt.textContent = l10n(online ? 'Online' : 'Offline — will sync when connected');
-  }
-  document.addEventListener('lang:changed', paint);
-
-  window.addEventListener('online', update);
-  window.addEventListener('offline', update);
-
-  // Check every 10 seconds to handle silent disconnects
-  setInterval(update, 10000);
-
-  update();
-}
-
 function seedFirstDoc() {
   // The last session, if there is one — see the autosave note in tabs.js.
   if (restoreDocs()) return;
-  loadPreset('twinkle');
-  docs.push({
-    notes: state.notes,
-    bars: state.bars,
-    breaks: state.breaks,
-    lastBreak: state.lastBreak,
-    title: state.title,
-    preset: state.preset,
-    tala: state.tala,
-    bpm: state.bpm,
-  });
+  openDoc(presetDoc('twinkle'));
 }
 
 function initFileLoader() {
@@ -136,54 +75,35 @@ function initFileLoader() {
         const { importMidi } = await import('./import.js');
         const buf = await file.arrayBuffer();
         importMidi(buf, file.name);
-        saveDoc();
-        buildTabs();
       } else if (name.endsWith('.xml') || name.endsWith('.musicxml')) {
         const { importMusicXml } = await import('./import.js');
         const text = await file.text();
         importMusicXml(text, file.name);
-        saveDoc();
-        buildTabs();
       } else {
         // .dng.json / .json — native format
         const text = await file.text();
-        const data = safeScore(JSON.parse(text) || {});
-        state.notes = data.notes;
-        state.bars = data.bars;
-        state.breaks = data.breaks;
-        state.raga = data.raga;
-        state.tonesOff = data.tonesOff;
-        state.texts = data.texts;
-        state.boxTakes = data.boxTakes;
-        state.boxQ = data.boxQ;
-        // A file does not carry where somebody was editing it, so the pointer
-        // starts clear on the score that has just been opened.
-        state.lastBreak = null;
-        state.file = file.name.replace(/\.(dng\.)?json$/i, '');
-        state.title = data.title || state.file;
+        const data = JSON.parse(text);
+        if (!data || typeof data !== 'object' || !Array.isArray(data.notes)) throw new Error('it is not an IYDANI score');
+        const name = file.name.replace(/\.(dng\.)?json$/i, '');
         // The metre travels with the file. Register the definition before
         // naming it, or a custom time signature opens as the fallback and the
         // score is silently re-barred.
         if (data.timeSig) registerTala(data.timeSig);
-        state.tala = data.tala && allTalas()[data.tala] ? data.tala : 'chatusra';
-        state.bpm = data.bpm;
-        // The tonic travels with the score. Without this every file opened
-        // at Sa = C whatever key it was written in, which also dropped the
-        // whole line into the octave that was never recorded — so every
-        // note came off a pitch-shifted sample.
-        state.saMidi = Number(data.saMidi) || 60;
-        // The key layout travels with the score, so a file written on a
-        // custom map opens playable on that map. Absent (or from an older
-        // file) leaves the current bindings alone rather than resetting them.
-        if (data.keyBinds) { applyBinds(data.keyBinds); saveBinds(); buildKeyMap(); }
-        state.preset = null;
-
-        document.getElementById('titleVal').textContent = state.title;
-        document.getElementById('bpmVal').value = state.bpm;
-        updateTalaLine();
-        render();
-        saveDoc();
-        buildTabs();
+        // The key layout travels too, for this session only: it is never saved
+        // over the user's own, which is back at the next launch.
+        if (data.keyBinds) { applyBinds(data.keyBinds); buildKeyMap(); }
+        openDoc({
+          ...scoreOf(data),
+          title: String(data.title || name),
+          file: name,
+          tala: data.tala && allTalas()[data.tala] ? data.tala : 'chatusra',
+          bpm: data.bpm,
+          // The tonic travels with the score: without it every file opened at
+          // Sa = C whatever key it was written in. Where somebody was editing
+          // (lastBreak) does not.
+          saMidi: Number(data.saMidi) || 60,
+          lastBreak: null,
+        });
       }
     } catch (err) {
       alert('Could not open file: ' + err.message);
@@ -258,6 +178,9 @@ function init() {
   // time the first key is pressed.
   loadSamples();
 
+  // Every tab carries its own Sa (tabs.js), and the piano is labelled from it.
+  document.addEventListener('sa:changed', buildPiano);
+
   // build static UI
   initTones();
   buildPalettes();
@@ -267,7 +190,7 @@ function init() {
   buildKeyMap();
 
   // visual setup
-  setThemeIcon();
+  applyTheme();
   // The saved language, before the first frame: this also rebuilds the piano
   // and key map in its script.
   refreshLanguage();
@@ -304,7 +227,6 @@ function init() {
   initAutosave();
   window.hamsleka?.onFileSaved?.(onFileSaved);
   initUpdater();
-  initNetworkIndicator();
   initFileLoader();
   installActivity();
   initTitleEditor();

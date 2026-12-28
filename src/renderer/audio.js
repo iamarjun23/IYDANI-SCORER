@@ -15,7 +15,9 @@ let ctx = null;
 
 function audio() {
   if (!ctx) {
-    const win = window.hamsleka?.platform === 'win32';
+    // One or two cores cannot keep the smallest buffer filled while the page
+    // draws, and that is heard as crackling: they get the ordinary one.
+    const win = window.hamsleka?.platform === 'win32' && !(navigator.hardwareConcurrency <= 2);
     ctx = new (window.AudioContext || window.webkitAudioContext)({
       latencyHint: win ? AUDIO_LATENCY_HINT : AUDIO_LATENCY_HINT_OTHER,
     });

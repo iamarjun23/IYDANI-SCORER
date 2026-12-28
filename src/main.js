@@ -1,11 +1,20 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell } = require('electron');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { setupAutoUpdater } = require('./updater');
 const activity = require('./activity-log');
+const { ACCESS_URL, createAccess } = require('./access');
 
 const isDev = !app.isPackaged;
+
+// Null = no sign-in: a developer's `npm start`, unless a test names a server.
+const accessUrl = isDev ? process.env.DNG_ACCESS_URL : ACCESS_URL;
+const access = accessUrl ? createAccess({
+  dir: app.getPath('userData'), url: accessUrl, version: app.getVersion(),
+  platform: process.platform, computer: os.hostname(), fetch: net.fetch,
+}) : null;
 
 // Everything the app says goes to <userData>/logs/app.log as well as the
 // console: the main process's console (the updater), its crashes, and the
@@ -30,7 +39,9 @@ for (const level of ['log', 'info', 'warn', 'error']) {
   const original = console[level].bind(console);
   console[level] = (...args) => {
     original(...args);
-    logLine('main', level, args.map((a) => (a instanceof Error ? a.stack : typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+    const text = args.map((a) => (a instanceof Error ? a.stack : typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+    logLine('main', level, text);
+    if (level === 'error') activity.recordError('main', text);
   };
 }
 process.on('uncaughtException', (err) => { logLine('main', 'crash', err?.stack || String(err)); activity.recordError('main crash', err); });
@@ -93,6 +104,28 @@ function scaleToWindow(win) {
   win.webContents.setZoomFactor(Math.max(MIN_SCALE, Math.min(1, w / DESIGN_W, h / DESIGN_H)));
 }
 
+// The editor, or the sign-in page in its place. The activity log asks its
+// question over the editor, so it starts there, once per window.
+const editorShown = new WeakSet();
+function showPage(win, view) {
+  if (win.isDestroyed()) return;
+  if (view === 'open' && !editorShown.has(win)) {
+    editorShown.add(win);
+    activity.installActivityLog(win);
+  }
+  win.loadFile(path.join(__dirname, 'renderer', view === 'open' ? 'index.html' : 'gate.html'))
+    .catch(() => {});   // replaced by the next page before it finished
+}
+
+function registerAccessIpc() {
+  const settle = (e, result) => {
+    if (result.view === 'open') showPage(BrowserWindow.fromWebContents(e.sender), 'open');
+    return result;
+  };
+  ipcMain.handle('access:check', async (e) => settle(e, await access.check()));
+  ipcMain.handle('access:request', async (e, details) => settle(e, await access.request(details)));
+}
+
 function createWindow() {
   // What the screen can actually show. 1600x1000 is larger than the whole
   // desktop on most laptops — a 1920x1080 panel at the 125% or 150% scaling
@@ -136,7 +169,13 @@ function createWindow() {
   // A screen with no room to spare gets all of it.
   if (area.width < 1600 || area.height < 1000) win.maximize();
 
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  const view = access ? access.view() : 'open';
+  showPage(win, view);
+  // Signed in: the editor opens without waiting for the Sheet, and gives way to
+  // the blocked page if that is the answer. Leaving it autosaves the score.
+  if (access && view === 'open') {
+    access.check().then((r) => { if (r.view !== 'open') showPage(win, r.view); });
+  }
   win.on('resize', () => scaleToWindow(win));
   win.webContents.on('did-finish-load', () => scaleToWindow(win));
   win.webContents.on('console-message', (e) => {
@@ -175,7 +214,6 @@ function createWindow() {
   }
 
 
-  activity.installActivityLog(win);
   setupAutoUpdater(win);
 }
 
@@ -223,7 +261,7 @@ function applyCsp() {
             "style-src 'self' 'unsafe-inline'",
             "font-src 'self' data:",
             "img-src 'self' data: file: blob:",
-            `connect-src 'self' dng: https://clients3.google.com`,
+            "connect-src 'self' dng:",
             "media-src 'self' blob: dng:",
             "object-src 'none'",
             "base-uri 'self'",
@@ -245,6 +283,10 @@ if (!app.requestSingleInstanceLock()) {
     applyCsp();
     applyPermissions();
     activity.registerActivityIpc();
+    if (access) {
+      registerAccessIpc();
+      activity.startUpload(access.sendLog);
+    }
     // PDF export IS the print layout: the same page the Print command sends to a
     // printer, written to a file. Chromium lays it out, so there is no second
     // drawing of the sheet to keep in step with the first.

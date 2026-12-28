@@ -9,7 +9,7 @@
 
 import { state } from './state.js';
 import {
-  SCRIPTS, SVARA_TONES, TONE_LETTER, TIME_UNITS_PER_BEAT,
+  SCRIPTS, SVARA_TONES, TONE_LETTER,
   TOPY, BOTY, STEP, MA_INDEX, STEM_ANCHOR_ABOVE,
   STEM_ANCHOR_BELOW, toCM, isFilled,
 } from './config.js';
@@ -316,7 +316,11 @@ export function installInspector() {
   // commits until the pointer is released, so rebuilding the block under a
   // moving finger would drop the whole move.
   document.addEventListener('score:rendered', () => {
-    if (selAt == null) { syncRange(); panel.innerHTML = EMPTY; return; }
+    if (selAt == null) {
+      syncRange();
+      if (!panel.querySelector('.iempty')) panel.innerHTML = EMPTY;
+      return;
+    }
     if (panel.querySelector('input:focus, select:focus') || sectionBusy()) return;
     openSection(selAt);
     syncRange();

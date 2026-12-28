@@ -43,7 +43,7 @@
 
 import { state } from './state.js';
 import {
-  SVARAS, SOUND, REST_MAP, STAFF,
+  SOUND, REST_MAP, STAFF,
   REST_MID, REST_SPIKE_H, REST_SPIKE_W, REST_GEOM, REST_BAR_W,
   REST_RING_R, REST_RING_INK, REST_HALF_RX, REST_HALF_RY, REST_HALF_INK,
   REST_DOT_R, REST_DOT_DX,
@@ -67,7 +67,7 @@ import {
   toMM, PAGE_H_MM, PAGE_FIRST_Y, PAGE_NEXT_Y, PAGE_BOT_LIMIT, PAGE_GAP_MM, ROW_GAP_MM,
 } from './config.js';
 import {
-  boxUnits as metreUnits, beatsPerBox, boxesPerRow, groupEdges, groupsOf, countUnits, tsText,
+  boxUnits as metreUnits, boxesPerRow, groupEdges, groupsOf, countUnits, tsText,
 } from './timesig.js';
 import {
   ensureBarIds, ensureBarUnits, repeatPairs, resolveMark,
@@ -116,18 +116,6 @@ const GLYPH_UNITS = Object.entries(SOUND)
 const REST_OF = Object.fromEntries(
   Object.entries(REST_MAP).map(([restKey, sound]) => [sound, restKey]),
 );
-
-// Express a span of timing units as the fewest sound symbols: largest that
-// fits, repeatedly. Every weight is a power of two times the Danta unit, so
-// this is always exact. Offset-blind — only for spans that start on a boundary.
-function splitUnits(units) {
-  const out = [];
-  let left = Math.max(0, units);
-  for (const s of SOUND_UNITS) {
-    while (left >= s.units) { out.push(s.sym); left -= s.units; }
-  }
-  return out;
-}
 
 // Walk a span into rest values, taking the largest that both fits AND divides
 // the current offset, so no rest straddles a division stronger than the one it
@@ -1818,6 +1806,12 @@ let pendingFrame = 0;
 // that differ. `frame` is everything that is not a row (page seams, the
 // out-of-range break chip); when it changes the sheet is rebuilt whole.
 const shown = { score: null, frame: '', rows: [] };
+// The drawn rows, top to bottom. From the sheet's own children: a selector
+// walks every glyph on it (13,000 elements at 2,500 notes).
+export function rowEls(score = document.getElementById('score')) {
+  return [...(score?.children || [])].filter(el => el.classList.contains('srow'));
+}
+
 export function renderSoon() {
   if (typeof requestAnimationFrame !== 'function') return render();
   if (!pendingFrame) pendingFrame = requestAnimationFrame(() => { pendingFrame = 0; render(); });
@@ -1846,15 +1840,16 @@ export function render() {
     sheet.classList.toggle('flow', !at);
     sheet.style.minHeight = at
       ? `${(pages * PAGE_H_MM + (pages - 1) * PAGE_GAP_MM).toFixed(3)}mm` : '';
-    const pill = sheet.querySelector(':scope > .pagenum span');
-    if (pill) pill.textContent = pages;
+    const pill = [...(sheet.children || [])].find(c => c.matches('.pagenum'))?.querySelector('span');
+    if (pill && pill.textContent !== String(pages)) pill.textContent = pages;
   }
   const seams = [];
+  const view = viewKey();
   const html = rows.map((row, i) => {
     const next = rows[i + 1];
     if (next && next.brk && next.brkOrd === state.lastBreak) ghosted = true;
     seams.push(at && i && at[i].page !== at[i - 1].page ? pageEnd(at[i - 1]) : '');
-    return rowMarkup(rows, i);
+    return rowMarkup(rows, i, view);
   });
   // No row claimed it: the break is out past the last division, so say so
   // under the staff rather than leaving the user with a break they cannot see.
@@ -1866,8 +1861,7 @@ export function render() {
   // every beat of playback and every tick of a held note, which is what made
   // the editor lag on slower machines. A note typed at the end touches one row.
   const old = shown.score === score && shown.frame === frame
-    && shown.rows.length === html.length && score.querySelectorAll
-    && score.querySelectorAll(':scope > .srow');
+    && shown.rows.length === html.length && rowEls(score);
   if (old && old.length === html.length) {
     html.forEach((h, i) => { if (h !== shown.rows[i]) old[i].outerHTML = h; });
   } else {
@@ -1892,11 +1886,16 @@ function playheadIn(row) {
     (hl != null && e.index === hl) || (at != null && at >= e.at && at < e.at + e.units)));
 }
 
-function rowMarkup(rows, i) {
+// The part of that key every row shares, made once per draw.
+// The raga too: it decides filled or hollow for every note still on 'auto'.
+function viewKey() {
+  return [state.sys, state.lang, JSON.stringify(state.raga), state.recView ? state.recFrom : '', state.lastBreak, state.showNames ? 1 : 0, state.selBar, boxUnits(),
+    groupEdges().join()].join('\u0002');
+}
+
+function rowMarkup(rows, i, view) {
   const next = rows[i + 1];
-  // The raga too: it decides filled or hollow for every note still on 'auto'.
-  const key = [i, state.sys, state.lang, JSON.stringify(state.raga), state.recView ? state.recFrom : '', state.lastBreak, state.showNames ? 1 : 0, state.selBar, boxUnits(),
-    groupEdges().join(), next && next.brk ? next.brkOrd : '',
+  const key = [i, view, next && next.brk ? next.brkOrd : '',
     playheadIn(rows[i]) ? `${state.hlIndex}|${state.hlAt}` : '', JSON.stringify(rows[i])].join('\u0002');
   let html = markupCache.get(key);
   if (html === undefined) {
@@ -1931,13 +1930,13 @@ function buildRowMarkup(rows, i) {
 export function renderPlayhead() {
   const score = document.getElementById('score');
   const rows = shown.rowData;
-  const els = rows && shown.score === score && score.querySelectorAll
-    && score.querySelectorAll(':scope > .srow');
+  const els = rows && shown.score === score && rowEls(score);
   if (!els || els.length !== rows.length) return render();
   const lit = new Set([shown.hl, state.hlIndex]);
+  const view = viewKey();
   rows.forEach((row, i) => {
     if (!row.boxes.some(b => b.entries.some(e => e.index != null && lit.has(e.index)))) return;
-    const h = rowMarkup(rows, i);
+    const h = rowMarkup(rows, i, view);
     if (h !== shown.rows[i]) { els[i].outerHTML = h; shown.rows[i] = h; }
   });
   shown.hl = state.hlIndex;
@@ -1956,7 +1955,8 @@ export const KEY_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 
 export function updateSheetMeta() {
   const set = (id, text) => {
     const el = document.getElementById(id);
-    if (el) el.textContent = text;
+    // Only on a change: writing the same text still costs a layout.
+    if (el && el.textContent !== text) el.textContent = text;
   };
   set('ksVal', KEY_NAMES[(((state.saMidi ?? 60) % 12) + 12) % 12]);
   // The tala's NAME and its formula stay in the picker: the printed header is

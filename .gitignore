@@ -20,12 +20,25 @@
 !src/
 !src/**
 
-# Only the tools the commit hook, `npm version`, `npm run release` and CI use.
-# tests/, journal/ and the other tools stay local.
+# Tests run in CI, before every release.
+!tests/
+!tests/**
+# These drive a running app window, which CI does not have: local only.
+tests/*.smoke.mjs
+tests/cdp.mjs
+tests/latency-baseline.json
+# These run tools/access.gs, which stays local. `npm test` here still runs them.
+tests/access.test.mjs
+tests/log-upload.test.mjs
+tests/fake-sheet.mjs
+
+# Only the tools the commit hook, `npm version`, `npm test`, `npm run release`
+# and CI use. journal/ and the other tools stay local.
 !tools/
 tools/*
 !tools/version.mjs
 !tools/release.mjs
+!tools/journal.mjs
 !tools/check-imports.mjs
 
 # Files inside otherwise-allowed directories that are not required

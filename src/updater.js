@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { once } = require('events');
 const { execFile, spawn } = require('child_process');
-const { autoUpdater } = require('electron-updater');
+const { notesOf, isCriticalUpdate } = require('./release-notes');
 const { app, ipcMain, net } = require('electron');
 
 const MAC = process.platform === 'darwin';
@@ -14,31 +14,6 @@ let win = null;
 // must report to that one, not the window that was closed.
 const send = (channel, value) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, value);
-};
-
-// Function to check if release notes specify a security/critical update
-const isCriticalUpdate = (info) => {
-  if (!info || !info.releaseNotes) return false;
-  const notes = String(info.releaseNotes).toLowerCase();
-  return notes.includes('[security]') || notes.includes('[critical]');
-};
-
-// The release body as plain text for the "What's new" screen. GitHub's feed
-// hands it over as HTML (or, for a multi-version gap, an array of {note}).
-// The renderer shows it with textContent, so tags are stripped here, not trusted.
-const notesOf = (info) => {
-  let n = info?.releaseNotes;
-  // fullChangelog: one entry per version you are behind, newest first.
-  if (Array.isArray(n)) n = n.map((x) => `<p>${x.version}</p>${x.note || ''}`).join('\n');
-  return String(n || '')
-    .replace(/<li[^>]*>/gi, '\n• ')
-    .replace(/<\/(p|h\d|ul|ol)>|<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .replace(/\n\s*\n(?=• )/g, '\n')   // a list's own line breaks are not paragraph gaps
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 };
 
 // ---- macOS ----------------------------------------------------------------
@@ -149,14 +124,20 @@ function macInstall(relaunch) {
 // closed, whether or not Restart was pressed.
 if (MAC) app.on('before-quit', () => macInstall(false));
 
+let started = false;
+let autoUpdater = null;   // loaded by startUpdates()
+
 function setupAutoUpdater(mainWindow) {
   win = mainWindow;
+  // A Mac makes a new window on re-activation: it only needs pointing at. A
+  // second set of listeners sent every event twice and ran a second timer.
+  if (started) return;
+  started = true;
 
   // Registered before the dev bail-out so the menubar button can say WHY it
   // did nothing: `npm start` has no app-update.yml to read. Returns the new
   // version or null — never the raw result, whose download promise cannot
-  // cross IPC. removeHandler: a mac re-activation calls this again.
-  ipcMain.removeHandler('updater:check');
+  // cross IPC.
   ipcMain.handle('updater:check', async () => {
     if (!app.isPackaged) throw new Error('Updates only work in the installed app');
     const r = await autoUpdater.checkForUpdates();
@@ -169,6 +150,14 @@ function setupAutoUpdater(mainWindow) {
   if (!app.isPackaged) {
     return;
   }
+
+  // Once the page is up, or has failed: electron-updater is 159 files, which on
+  // a slow disk held the window back.
+  mainWindow.webContents.once('did-stop-loading', startUpdates);
+}
+
+function startUpdates() {
+  ({ autoUpdater } = require('electron-updater'));
 
   // On a Mac electron-updater only checks; macDownload() does the rest.
   autoUpdater.autoDownload = !MAC;
@@ -212,7 +201,6 @@ function setupAutoUpdater(mainWindow) {
     send('updater:error', err.message);
   });
 
-  ipcMain.removeHandler('updater:install');
   ipcMain.handle('updater:install', () => {
     if (!MAC) return autoUpdater.quitAndInstall(false, true); // isSilent=false, isForceRunAfter=true
     if (macInstall(true)) app.quit();

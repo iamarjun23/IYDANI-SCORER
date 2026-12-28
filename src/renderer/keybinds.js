@@ -36,21 +36,28 @@ function cleanKey(v) {
 }
 
 // Accept only a well-formed 3×7 map, and drop any duplicate: a key can write
-// exactly one svara, so the first row to claim it keeps it.
+// exactly one svara, so the first row to claim it keeps it. '' is a slot the
+// user cleared and stays clear; a slot the map does not carry (a short or
+// missing row, junk) gets its default key back if that key is still free —
+// left blank, one incomplete file made every note key go dead.
 export function normaliseBinds(raw) {
   const out = defaultBinds();
   if (!raw || typeof raw !== 'object') return out;
   const seen = new Set();
+  const gaps = [];
   BIND_OCTS.forEach(oct => {
-    const row = raw[oct] ?? raw[String(oct)];
-    out[oct] = new Array(SLOTS).fill('');
+    const row = Array.isArray(raw[oct]) ? raw[oct] : [];
     for (let i = 0; i < SLOTS; i++) {
-      const k = cleanKey(Array.isArray(row) ? row[i] : '');
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      out[oct][i] = k;
+      const k = cleanKey(row[i]);
+      if (!k && row[i] !== '') { gaps.push([oct, i]); continue; }
+      out[oct][i] = seen.has(k) ? '' : k;
+      if (k) seen.add(k);
     }
   });
+  for (const [oct, i] of gaps) {
+    if (seen.has(out[oct][i])) out[oct][i] = '';
+    else seen.add(out[oct][i]);
+  }
   return out;
 }
 

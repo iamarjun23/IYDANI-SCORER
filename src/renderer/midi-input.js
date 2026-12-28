@@ -58,6 +58,7 @@ import {
   velocityToRecord,
 } from './midi-device.js';
 import { deviceMemory, rememberDevice, forgetDeviceRange } from './settings.js';
+import { recordActivity } from './activity.js';
 
 // What a placed key's notehead is. writtenFor() answers WHERE the key sits;
 // this answers what is drawn there, and the two are looked up in one place so
@@ -322,6 +323,7 @@ function bindInputs() {
   const w = wm();
   if (!enabled || !w) return;
   unbindInputs();
+  recordActivity('midi-devices', { on: w.inputs.map(i => i.name).join(', ') || 'none' });
   w.inputs.forEach(input => {
     // The beat clock is listened for on EVERY port, including ones the device
     // picker has set aside. Two reasons, and they are both about how
@@ -380,6 +382,8 @@ function onWebMidiNoteOn(e) {
   // being written" is sometimes a channel problem and nothing else showed it.
   const ch = e.message?.channel;
   if (ch && !state.midiChannels.includes(ch)) state.midiChannels = [...state.midiChannels, ch];
+  // Before the note is played, so a note that causes an error is listed ahead of it.
+  recordActivity('note-on', { note: noteName(e.note.number), midi: e.note.number, velocity: e.note.rawAttack, channel: ch });
   // e.note.number is the MIDI note; rawAttack is the 0-127 velocity, which is
   // what the status line reports. WEBMIDI.js has already routed a
   // velocity-zero note-on to onWebMidiNoteOff, so there is no zero case here.
@@ -389,6 +393,7 @@ function onWebMidiNoteOn(e) {
 }
 
 function onWebMidiNoteOff(e) {
+  recordActivity('note-off', { note: noteName(e.note.number), midi: e.note.number });
   noteOff(e.note.number, e.timestamp);
 }
 
@@ -851,7 +856,8 @@ export async function initMidiInput() {
   }
   try {
     await w.enable({ sysex: false });
-  } catch {
+  } catch (err) {
+    recordActivity('error', { message: 'MIDI could not start: ' + err });
     enabled = false;
     emitStatus();
     return false;
@@ -1060,8 +1066,7 @@ function scrollToLatest() {
   if (typeof document === 'undefined') return;
   requestAnimationFrame(() => {
     const stage = document.querySelector('.stage');
-    const rows = document.querySelectorAll('#score .srow');
-    const last = rows[rows.length - 1];
+    const last = [...(document.getElementById('score')?.children || [])].findLast(el => el.classList.contains('srow'));
     if (!stage || !last) return;
     const stageBox = stage.getBoundingClientRect();
     const rowBox = last.getBoundingClientRect();

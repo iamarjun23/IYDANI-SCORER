@@ -3,9 +3,9 @@
 
 import { state, snapshot } from './state.js';
 import {
-  BPM, DOT_MULT, ENTRY_BEAT_MS, HOLD_CAP_BEATS, HOLD_TICK_UNITS, SOUND, REST_MAP,
-  SVARAS, beatSeconds,
-  SVARA_TONES, PRESETS, PRESET_BPM, TITLES, TIME_UNITS_PER_BEAT, semiOf,
+  DOT_MULT, ENTRY_BEAT_MS, HOLD_CAP_BEATS, HOLD_TICK_UNITS, SOUND, REST_MAP,
+  beatSeconds,
+  PRESETS, PRESET_BPM, TITLES, TIME_UNITS_PER_BEAT, semiOf,
   isFilled, hasVariant, SVARA_RUNG, QUANTIZE_GRIDS, QUANTIZE_STRENGTHS, QUANTIZE_RANGES, DOTTABLE,
 } from './config.js';
 import { pushHist, updateUndoButtons } from './history.js';
@@ -139,12 +139,6 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 
 function stopHoldClock() {
   if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-}
-
-function appendRest(sym) {
-  const sound = REST_MAP[sym] || 'bindu';
-  const sd = SOUND[sound] || SOUND.bindu;
-  state.notes.push({ type: 'rest', sym, dur: sd.dur });
 }
 
 // ONE UNDO STEP PER PLAYED PHRASE, as Logic undoes a recording pass. While
@@ -1179,13 +1173,6 @@ export function tickScoreClock(dtMs) {
   accrueIdle(dtMs);
 }
 
-export function addRest(sym) {
-  pushHist();
-  state.preset = null;
-  appendRest(sym);
-  render();
-}
-
 // Called by piano/keyboard input — these only track whether a key is down.
 // The rest value is not captured here: it is read live from the sidebar
 // selection on each tick, so changing the selection changes what gets filled.
@@ -1730,44 +1717,26 @@ export function deleteLast() {
   render();
 }
 
-export function loadPreset(name) {
-  state.notes = [];
-  state.bars  = [];
-  state.breaks = [];
+// A built-in varase as a document for openDoc() (tabs.js).
+export function presetDoc(name) {
   const sthayi = name === 'mandra' ? -1 : name === 'tara' ? 1 : 0;
-
-  PRESETS[name].forEach(entry => {
+  const notes = PRESETS[name].map(entry => {
     // Bare index = the varase form: this preset's sthayi, one bindu, and the
     // notehead the scale says. The array form carries its own.
     if (!Array.isArray(entry)) {
-      state.notes.push({
+      return {
         type: 'note', svaraIndex: entry, oct: sthayi, head: 'auto',
         sym: 'bindu', dot: false, dur: 1, deco: 'none',
-      });
-      return;
+      };
     }
     const [svi, oct = 0, sym = 'bindu', dot = false, head = 'o'] = entry;
     const sd = SOUND[sym] || SOUND.bindu;
-    state.notes.push({
+    return {
       type: 'note', svaraIndex: svi, oct, head,
       sym, dot: !!dot, dur: sd.dur * (dot ? DOT_MULT : 1), deco: sd.deco,
-    });
+    };
   });
-
-  if (PRESET_BPM[name]) {
-    state.bpm = PRESET_BPM[name];
-    const el = document.getElementById('bpmVal');
-    if (el) el.value = state.bpm;
-  }
-
-  state.preset = name;
-  state.title  = TITLES[name];
-  state.file   = '';
-  document.getElementById('titleVal').textContent = TITLES[name];
-  state.hist   = [];
-  state.future = [];
-  updateUndoButtons();
-  render();
+  return { notes, title: TITLES[name], preset: name, bpm: PRESET_BPM[name] || state.bpm };
 }
 
 // ---------- TAKES, AS LOGIC RECORDS THEM ----------

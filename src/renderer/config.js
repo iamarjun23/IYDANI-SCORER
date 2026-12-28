@@ -11,12 +11,10 @@ export const APP_DESCRIPTOR = 'SCORER';
 export const APP_TAGLINE = 'Write - N - Read - N - Play';
 export const APP_TITLE = `${APP_NAME} ${APP_DESCRIPTOR}`;
 export const APP_VENDOR = 'Lyptron';
-export const BRAND_MARK = './brand/iydani-mark.svg';
 export const BRAND_LOCKUP = './brand/iydani-lockup.png';
 
 // ---------- Music-domain constants ----------
 
-export const SA_FREQ = 261.63;
 export const BPM = 60;
 
 // How long one beat lasts, in seconds — the single answer to "what is the
@@ -80,6 +78,20 @@ export const MAX_REPEAT = 4;
 export function safeScore(d) {
   const num = v => (typeof v === 'number' || typeof v === 'string') && Number.isFinite(Number(v));
   d.notes = (Array.isArray(d.notes) ? d.notes : []).filter(n => n && typeof n === 'object');
+  // A note with no readable pitch cannot be drawn: it becomes a rest, so the
+  // notes after it stay where they are. These fields also reach the markup.
+  for (const n of d.notes) {
+    const svi = Number(n.svaraIndex);
+    if (n.type === 'note' && num(n.svaraIndex) && Number.isInteger(svi) && svi >= 0 && svi < SVARAS.length) {
+      n.svaraIndex = svi;
+      n.oct = Math.max(-1, Math.min(1, Math.round(Number(n.oct)) || 0));
+      if (!['o', 'f', 'auto'].includes(n.head)) n.head = 'auto';
+      if (!Object.hasOwn(SOUND, n.sym)) n.sym = 'bindu';
+    } else {
+      n.type = 'rest';
+      if (!Object.hasOwn(REST_MAP, n.sym)) n.sym = 'rest_symbol_1';
+    }
+  }
   for (const n of d.notes) {
     if (n.dur === undefined) continue;
     const dur = Number(n.dur);
@@ -93,6 +105,8 @@ export function safeScore(d) {
   d.bars = (Array.isArray(d.bars) ? d.bars : [])
     .filter(b => b && typeof b === 'object' && num(b.unit) && Number(b.unit) >= 0);
   for (const b of d.bars) {
+    b.kind = b.kind === 'close' ? 'close' : 'open';
+    if (!/^[\w-]+$/.test(b.id)) delete b.id;   // ensureBarIds() gives it a fresh one
     if (b.count !== undefined) {
       b.count = Math.min(MAX_REPEAT, Math.max(2, Math.round(Number(b.count)) || 2));
     }
@@ -730,13 +744,12 @@ export const REST_MAP = {
 // line to the bottom line. Everything below is derived from those two numbers
 // so the sheet prints, exports and displays at true size.
 //
-//   staff height = BOTY - TOPY = 3 * STEP = 42 units  ==  STAFF_H_CM
+//   staff height = BOTY - TOPY = 3 * STEP = 42 units  ==  0.8 cm
 //   => UNITS_PER_CM = 42 / 0.8 = 52.5
 //   => 18 cm of staff = 945 units
 //
 // 18 cm is A4 (21 cm) less a 1.5 cm margin on each side.
 export const STAFF_W_CM = 18;
-export const STAFF_H_CM = 0.8;
 export const UNITS_PER_CM = 52.5;
 export const UNITS_PER_MM = UNITS_PER_CM / 10;
 
@@ -803,7 +816,6 @@ export const OCTAVE_RULE_DASH = '1.4 2.8';
 // bounds, never shrinks.
 export const ROW_TOP = LINE_TOP - 30;           //   0
 export const ROW_BOT = LINE_BOT + 16;           // 151
-export const ROW_H = ROW_BOT - ROW_TOP;         // 151
 
 // ---------- Mandra / Taara: one ladder, continued past the staff ----------
 //

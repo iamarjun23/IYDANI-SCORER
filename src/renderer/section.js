@@ -59,6 +59,7 @@
 // first and the header is one unwrapping line, so selecting a note never moves
 // the roll out from under the pointer.
 
+import { scrollBehavior } from './platform.js';
 import { state } from './state.js';
 import {
   SCRIPTS, SVARA_LETTER, SVARA_RUNG, TIME_UNITS_PER_BEAT,
@@ -543,7 +544,7 @@ function drawRecLine() {
   recLine.style.left = (r.left + ((LPAD + p.x) / VW) * r.width).toFixed(1) + 'px';   // unitPos x is from LPAD
   recLine.style.top = r.top + 'px';
   recLine.style.height = r.height + 'px';
-  if (p.row !== recRow) { recRow = p.row; svg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  if (p.row !== recRow) { recRow = p.row; svg.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() }); }
 }
 // The transport's ● Rec: the box open in the section panel, else the first
 // empty box after the music. Again: stop.

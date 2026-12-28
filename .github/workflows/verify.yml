@@ -17,5 +17,5 @@ jobs:
       # No install scripts: the check is plain Node, so the Electron binary
       # is not needed, and `prepare` would only point git at the commit hook.
       - run: npm ci --ignore-scripts
-      # Only the import check: tests/ is kept local, out of the repository.
       - run: npm run check
+      - run: npm test

@@ -23,6 +23,7 @@
 // under the highlight is a different object on every beat even when the music
 // has not moved an inch.
 
+import { scrollBehavior } from './platform.js';
 import { state } from './state.js';
 
 // How long a smooth scroll is given to finish before scroll events are read as
@@ -140,6 +141,6 @@ export function followPlayhead() {
     // is no room above row one to centre it into, and inventing some by padding
     // the stage would put a permanent gap above the sheet.
     pendingUntil = now() + SETTLE_MS;
-    stage.scrollTo({ top: stage.scrollTop + delta, behavior: 'smooth' });
+    stage.scrollTo({ top: stage.scrollTop + delta, behavior: scrollBehavior() });
   });
 }

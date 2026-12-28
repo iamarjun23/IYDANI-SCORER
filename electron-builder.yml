@@ -14,6 +14,12 @@ files:
 
 asar: true
 
+# Chromium's own menus and dialogs, which this app does not show. All 55 were
+# 47 MB of the install. `en` is the Mac's name for it, `en-US` Windows'.
+electronLanguages:
+  - en
+  - en-US
+
 win:
   target:
     - target: nsis

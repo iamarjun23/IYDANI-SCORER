@@ -23,3 +23,8 @@ export function shortcutLabel(text) {
     .replace(/Alt\+/g, '⌥')
     .replace(/Shift\+/g, '⇧');
 }
+
+// How a scroll the app makes itself should move: at once where the system has
+// animations switched off. The CSS rule cannot reach a scroll asked for in JS.
+export const scrollBehavior = () => (
+  globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');

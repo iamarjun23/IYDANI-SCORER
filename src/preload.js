@@ -8,7 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('hamsleka', {
   platform: process.platform,
   versions: {
-    app: '0.25.1',
+    app: '0.26.0',
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     node: process.versions.node,
@@ -32,6 +32,13 @@ contextBridge.exposeInMainWorld('hamsleka', {
     isOn: () => ipcRenderer.invoke('activity:status'),
     setOn: (on) => ipcRenderer.invoke('activity:set', !!on),
     openFolder: () => ipcRenderer.invoke('activity:open-folder'),
+  },
+
+  // Sign-in (src/access.js), used by gate.html only. Both resolve to
+  // { view, offline }; the main process opens the editor itself.
+  access: {
+    check: () => ipcRenderer.invoke('access:check'),
+    request: (details) => ipcRenderer.invoke('access:request', details),
   },
 
   updater: {

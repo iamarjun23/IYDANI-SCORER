@@ -43,6 +43,9 @@ jobs:
           v="v$(node -p "require('./package.json').version")"
           [ "$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but package.json is $v"; exit 1; }
       - run: npm ci
+      # A failing test stops the release: publish needs both builds.
+      - run: npm run check
+      - run: npm test
       - run: ${{ matrix.cmd }}
       - uses: actions/upload-artifact@v7
         with:

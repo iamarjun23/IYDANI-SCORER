@@ -104,6 +104,7 @@ const inUse = s => {
   const t = SVARA_TONES[SVI_OF[s]];
   return !state.raga || (state.raga[SVI_OF[s]] ? t.variant : t.natural) === s;
 };
+let tonesShown = '';
 export function buildTones() {
   const cell = (s, inner, mk = '') => '<td data-s="' + s + '" class="' + mk + (inUse(s) ? '' : ' off') + '">' + (mk && !inUse(s) ? '' : inner) + '</td>';
   const semis = TONE_LETTER.map((_, s) => s);
@@ -116,8 +117,12 @@ export function buildTones() {
     return text + (sub && '<sub>' + sub + '</sub>');
   };
   t.classList.toggle('dnr', isDNR());
-  t.innerHTML = '<tr>' + semis.map(s => cell(s, letter(s))).join('') + '</tr><tr>'
+  const html = '<tr>' + semis.map(s => cell(s, letter(s))).join('') + '</tr><tr>'
     + semis.map(s => cell(s, TONE_MARK[s] === 't' ? TRI_MARK : '<span class="mk-' + TONE_MARK[s] + '"></span>', 'mk')).join('') + '</tr>';
+  // Runs on every render; the same table again would only force a layout.
+  if (html === tonesShown) return;
+  tonesShown = html;
+  t.innerHTML = html;
   t.title = 'Click a tone to switch it on or off. Notes already written keep their sound.';
   hoverTone(t.dataset.hover);   // the rebuild after a click must not drop the highlight
 }
@@ -204,12 +209,17 @@ export function soundArt(sym, head) {
 }
 
 // Only the art and the tooltip, so a selected or armed tile stays so.
+const soundShown = new WeakMap();   // tile -> what it was last painted with
 function paintSounds() {
   document.querySelectorAll('#soundGrid .glyph[data-snd]').forEach(el => {
     const { snd, head } = el.dataset;
     const { text, sub } = dnrLetter(dropSvara({}), head);
-    el.querySelector('.art').innerHTML = soundArt(snd, head);
-    el.title = `${el.dataset.name} — ${isDNR() ? text + sub : `${head === 'f' ? 'filled' : 'hollow'} goli`}, weight ${weightLabel(SOUND[snd].dur)}`;
+    const art = soundArt(snd, head);
+    const title = `${el.dataset.name} — ${isDNR() ? text + sub : `${head === 'f' ? 'filled' : 'hollow'} goli`}, weight ${weightLabel(SOUND[snd].dur)}`;
+    if (soundShown.get(el) === art + title) return;
+    soundShown.set(el, art + title);
+    el.querySelector('.art').innerHTML = art;
+    el.title = title;
   });
 }
 

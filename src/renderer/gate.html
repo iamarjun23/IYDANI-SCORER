@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IYDANI SCORER</title>
+  <link rel="stylesheet" href="./fonts/fonts.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+
+<!-- Shown by main.js in place of index.html when this computer has not signed
+     in, is blocked, or has been offline too long. See src/access.js. -->
+<body>
+  <main class="lgd-scrim gate">
+    <div class="lgd abt">
+      <div class="abt-body">
+        <div class="abt-art"><img src="./brand/iydani-lockup.png" alt="IYDANI SCORER"></div>
+        <h1 id="gateTitle"></h1>
+        <p id="gateText"></p>
+        <form id="gateForm" hidden>
+          <label class="ts-f"><span>Name</span><input name="name" autocomplete="name" maxlength="80" required pattern=".*\S.*"></label>
+          <label class="ts-f"><span>Email</span><input name="email" type="email" autocomplete="email" maxlength="120" required pattern="\S+@\S+\.\S+"></label>
+          <label class="ts-f"><span>Phone</span><input name="phone" type="tel" autocomplete="tel" maxlength="30" required pattern=".*[0-9].*"></label>
+          <button class="mbtn accent">Sign in</button>
+          <small>DNG Studios receives these details, this computer's name, the app
+            version, Windows or Mac, and when you open the app. It asks you separately before sending your scores,
+            what you do in the app or its errors.</small>
+        </form>
+        <button class="mbtn accent" id="gateRetry" hidden>Try again</button>
+        <p class="gate-status" id="gateStatus" role="status"></p>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="./gate.js"></script>
+</body>
+
+</html>

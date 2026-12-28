@@ -1,7 +1,7 @@
 // Undo / redo stack. We snapshot the score (notes + bars) as a JSON string
 // after each user action and replay snapshots on undo / redo.
 
-import { state, snapshot } from './state.js';
+import { state, snapshot, setScore } from './state.js';
 import { MAX_HIST } from './config.js';
 import { render } from './notation.js';
 
@@ -22,21 +22,9 @@ export function pushHist() {
 
 function restore(str) {
   const o = JSON.parse(str);
-  state.notes = o.notes;
-  state.bars  = o.bars;
-  // Older snapshots predate manual breaks; treat them as unbroken.
-  state.breaks = o.breaks || [];
-  // The pointer at the break last worked on travels with them, so undoing a
-  // move marks the division the break went back to rather than the one it
-  // was dragged from. Older snapshots have none; render() drops a pointer
-  // that names no break anyway.
-  state.lastBreak = o.lastBreak ?? null;
-  state.raga = o.raga ?? null;
-  state.tonesOff = o.tonesOff ?? null;
-  state.texts = o.texts || [];
-  state.boxTakes = o.boxTakes || {};
-  state.boxQ = o.boxQ || {};
-  // ...and predate the metre being real. Leaving the current one alone is the
+  // A field an older snapshot lacks comes back blank.
+  setScore(o);
+  // Older snapshots predate the metre being real. Leaving the current one alone is the
   // only safe reading: an undefined key would fall back to CHATUSRA and
   // silently re-bar the score.
   if (o.tala) {

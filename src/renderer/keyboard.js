@@ -8,7 +8,7 @@
 // rows are only the default. lookupKey() in keybinds.js is the live answer, so
 // a rebound keyboard takes effect here with nothing to rebuild.
 
-import { SVARA_TONES, SVARAS, semiOf, scaleFilled } from './config.js';
+import { SVARA_TONES, semiOf, scaleFilled } from './config.js';
 import { lookupKey } from './keybinds.js';
 import { isCapturing } from './keymap.js';
 import { state } from './state.js';

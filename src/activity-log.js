@@ -1,18 +1,14 @@
 // Tester activity log. With the tester's consent (asked once, switchable in the
 // Help menu), everything they do in the app is written to
-// <userData>/activity/<date>.jsonl: keys, clicks, typed values, files opened and
-// saved (with their contents), the score they are working on, and every error.
-// When ACTIVITY_UPLOAD_URL is set, each batch is also POSTed there.
+// <userData>/activity/<date>.jsonl: keys, clicks, notes played, typed values, files
+// opened and saved (with their contents), the score they are working on, and every
+// error. log-upload.js sends those files to the owner once a minute.
 // Nothing is recorded until the tester says yes.
-const { app, dialog, ipcMain, net, shell } = require('electron');
+const { app, dialog, ipcMain, shell } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-
-// Empty until there is a server (accounts). The endpoint gets
-// { app, version, platform, launch, events: [...] } as JSON.
-// ponytail: no retry queue; the local file is the record, and an upload that fails is lost.
-const ACTIVITY_UPLOAD_URL = '';
+const { createUploader } = require('./log-upload');
 
 const DIR = path.join(app.getPath('userData'), 'activity');
 const SETTINGS = path.join(DIR, 'settings.json');
@@ -41,13 +37,15 @@ function record(events, force = false) {
     fs.mkdirSync(DIR, { recursive: true });
     fs.appendFileSync(path.join(DIR, `${new Date().toISOString().slice(0, 10)}.jsonl`), text);
   } catch { /* disk full or read-only: drop the batch */ }
-  if (ACTIVITY_UPLOAD_URL) {
-    net.fetch(ACTIVITY_UPLOAD_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ app: 'iydani', version: app.getVersion(), platform: process.platform, launch: LAUNCH, events }),
-    }).catch(() => {});
-  }
+}
+
+// `send` is access.sendLog. The first run soon after the start brings in what
+// the last run could not send, a crash included.
+function startUpload(send) {
+  const upload = createUploader({ dir: DIR, send });
+  const run = () => upload(() => enabled === true);
+  setTimeout(run, 5e3);
+  setInterval(run, 60e3);
 }
 
 // A file the tester saved or exported: its name and size, and the content too
@@ -69,7 +67,7 @@ async function askConsent(win) {
     title: 'Help improve IYDANI',
     message: 'Record what you do in IYDANI for DNG Studios?',
     detail: 'This test build can record everything you do in this app: the keys you press, '
-      + 'what you click and type, the files you open and save (including their contents), '
+      + 'the notes you play, what you click and type, the files you open and save (including their contents), '
       + 'and any errors. It is saved on this computer and sent to DNG Studios so problems '
       + 'can be found and fixed. Nothing outside IYDANI is recorded.\n\n'
       + 'You can turn this off at any time: Help → Record my activity.',
@@ -106,5 +104,5 @@ function registerActivityIpc() {
   });
 }
 
-module.exports = { installActivityLog, registerActivityIpc, recordSavedFile, recordError: (where, err) =>
+module.exports = { installActivityLog, registerActivityIpc, recordSavedFile, startUpload, recordError: (where, err) =>
   record([{ t: Date.now(), type: 'error', where, message: err?.stack || String(err) }]) };

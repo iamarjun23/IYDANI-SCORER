@@ -64,10 +64,6 @@ export function deviceSink() {
   return state.midiSink === 'device' && !!port();
 }
 
-export function setMidiOutput(id) {
-  state.midiOutId = id || null;
-}
-
 // ---------- scheduling ----------
 //
 // playback.js schedules on the AudioContext clock; Web MIDI timestamps are in
@@ -135,7 +131,6 @@ export function sendNoteAt(midi, velocity, audioWhen, seconds) {
 // keeps time with them is asking for something perfectly ordinary.
 const CLOCK = 0xF8;
 const START = 0xFA;
-const CONTINUE = 0xFB;
 const STOP = 0xFC;
 
 export function clockSink() {
@@ -162,12 +157,6 @@ export function sendClockStart(audioWhen = null) {
   if (!o) return;
   try { o.send([START], audioWhen == null ? undefined : { time: perfTimeForSynced(audioWhen) }); }
   catch { /* port vanished */ }
-}
-
-export function sendClockContinue() {
-  const o = port();
-  if (!o) return;
-  try { o.send([CONTINUE]); } catch { /* port vanished */ }
 }
 
 export function sendClockStop() {

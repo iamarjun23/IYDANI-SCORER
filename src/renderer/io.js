@@ -1,6 +1,6 @@
 // Save / export. .dng.json is the project format; .svg is a flat export.
 
-import { state } from './state.js';
+import { state, scoreOf } from './state.js';
 import { talaForSave } from './timesig.js';
 import { binds } from './keybinds.js';
 import { rowSVG, scoreRows, expandScore, rowExtent, slurEnd } from './notation.js';
@@ -41,7 +41,10 @@ export function scoreData() {
     const pa = src.lastIndexOf(a), pb = src.indexOf(b);
     notes[pa].slur = notes.slice(pa + 1, pb + 1).filter(x => x.type === 'note').length;
   });
+  // `breaks` is layout, not music: the divisions the sheet is broken at.
+  const { lastBreak, ...fields } = scoreOf();
   return {
+    ...fields,
     title: state.title,
     tala:  state.tala,
     // The metre travels with the score, definition and all, so a file
@@ -53,13 +56,6 @@ export function scoreData() {
     saMidi: state.saMidi,
     notes,
     bars:  score.bars,
-    // Layout, not music: the divisions the sheet is broken at.
-    breaks: state.breaks,
-    raga: state.raga || null,
-    tonesOff: state.tonesOff || null,
-    texts: state.texts || [],
-    boxTakes: state.boxTakes || {},
-    boxQ: state.boxQ || {},
     // The keyboard layout the score was written on.
     keyBinds: binds(),
   };

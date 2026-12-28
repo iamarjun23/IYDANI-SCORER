@@ -2,29 +2,19 @@
 // of (notes, bars, title, preset, tala) and is swapped in/out of `state`.
 
 import { BPM, safeScore } from './config.js';
-import { state, docs, getActiveDoc, setActiveDoc } from './state.js';
+import { state, docs, getActiveDoc, setActiveDoc, blankScore, scoreOf, setScore } from './state.js';
 import { updateUndoButtons } from './history.js';
 import { render } from './notation.js';
 
 export function saveDoc() {
   docs[getActiveDoc()] = {
-    notes: state.notes,
-    bars: state.bars,
-    breaks: state.breaks,
-    // Which break the user was last working on — a box ordinal is only
-    // meaningful against the document it was counted in, so it is stored per
-    // tab rather than left standing when another document is swapped in.
-    lastBreak: state.lastBreak,
-    raga: state.raga || null,
-    tonesOff: state.tonesOff || null,
-    texts: state.texts || [],
-    boxTakes: state.boxTakes || {},
-    boxQ: state.boxQ || {},
+    ...scoreOf(),
     title: state.title,
     file: state.file,
     preset: state.preset,
     tala: state.tala,
     bpm: state.bpm,
+    saMidi: state.saMidi,
   };
 }
 
@@ -42,29 +32,20 @@ export function onFileSaved(name) {
   buildTabs();
 }
 
-function updateTalaLine() {
-  // tala.js would be overkill; the line is updated wherever tala changes.
-}
-
 export function loadDoc(i) {
   setActiveDoc(i);
   // Every tab passes here — the autosave on launch and an opened file among
   // them — so this is where outside data is checked. See safeScore().
   const d = safeScore(docs[i]);
-  state.notes = d.notes;
-  state.bars = d.bars;
-  state.breaks = d.breaks || [];
-  state.lastBreak = d.lastBreak ?? null;
-  state.raga = d.raga;
-  state.tonesOff = d.tonesOff ?? null;
-  state.texts = d.texts;
-  state.boxTakes = d.boxTakes;
-  state.boxQ = d.boxQ;
+  setScore(d);
   state.title = d.title;
   state.file = d.file || '';
   state.preset = d.preset;
   state.tala = d.tala;
   state.bpm = d.bpm || BPM;
+  // Sa belongs to the score: another tab's key must not change with this one's.
+  // An autosave from before it was kept per tab has one for all of them.
+  state.saMidi = Number(d.saMidi) || state.saMidi;
   state.hist = [];
   state.future = [];
   updateUndoButtons();
@@ -73,21 +54,42 @@ export function loadDoc(i) {
   // tala line is refreshed via the same render path
   const ev = new Event('tala:changed');
   document.dispatchEvent(ev);
+  document.dispatchEvent(new Event('sa:changed'));
   render();
   buildTabs();
 }
 
+const blankDoc = () => ({
+  ...blankScore(), title: 'Untitled', file: '', preset: null, tala: state.tala, bpm: BPM, saMidi: state.saMidi,
+});
+
 export function newDoc() {
   saveDoc();
-  docs.push({ notes: [], bars: [], breaks: [], lastBreak: null, title: 'Untitled', preset: null, tala: state.tala, bpm: BPM });
+  docs.push(blankDoc());
   loadDoc(docs.length - 1);
 }
 
+// A score from a file, an import or a preset opens in a tab of its own, so it
+// can never replace work in the tab you are on. Only an untouched tab is reused.
+export function openDoc(d) {
+  saveDoc();
+  const cur = docs[getActiveDoc()];
+  const untouched = !cur.file && cur.title === 'Untitled'
+    && JSON.stringify(scoreOf(cur)) === JSON.stringify(blankScore());
+  const i = untouched ? getActiveDoc() : docs.length;
+  docs[i] = { ...blankDoc(), ...d };
+  loadDoc(i);
+}
+
 export function closeDoc(i) {
+  saveDoc();
+  const d = docs[i];
+  // The autosave forgets a closed tab too, so this is the last chance to keep it.
+  if ((d.notes.length || d.texts?.length)
+    && !confirm(`Close "${tabLabel(d)}"? Anything not saved to a file is lost.`)) return;
   docs.splice(i, 1);
-  let a = getActiveDoc();
-  if (a >= docs.length) a = docs.length - 1;
-  loadDoc(a);
+  const a = getActiveDoc();
+  loadDoc(Math.min(i < a ? a - 1 : a, docs.length - 1));
 }
 
 export function buildTabs() {

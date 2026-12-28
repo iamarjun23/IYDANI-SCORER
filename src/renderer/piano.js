@@ -11,15 +11,16 @@
 // The Tools rail's Octave palette (octGrid) picks which sthayi a click plays in.
 
 import { state } from './state.js';
-import { SVARAS, SVARA_TONES, TONE_LETTER, PIANO_RANGE, PIANO_SPANS } from './config.js';
+import { SVARAS, TONE_LETTER, PIANO_RANGE, PIANO_SPANS } from './config.js';
 import {
-  resolveDeviceRange, autoOctaveShift, writableWindow, isWritable, noteName,
+  resolveDeviceRange, autoOctaveShift, isWritable, noteName,
   isWhiteNote, blackKeyBox, STANDARD_SIZES,
 } from './midi-device.js';
 import {
   addNote, beginMetronomeEntry, closeMetronomeSilence, endMetronomeEntry, startHoldPromotion,
 } from './score.js';
 import { freqOf, freqOfMidi, startSustain, stopSustain } from './audio.js';
+import { recordActivity } from './activity.js';
 
 // Chromatic → nearest Mayamalavagowla SVARAS index (the only 7 the notation
 // model can store). Off-scale cells snap to the nearest scale svara.
@@ -41,9 +42,8 @@ const SEMI_TO_SVARA = (() => {
 // model has snapped both onto svara Ri.
 const BLACK_SET = new Set([1, 3, 6, 8, 10]);
 
-// Semis of the 7 whites and 5 blacks (C-anchored keyboard).
+// Semis of the 7 whites (C-anchored keyboard).
 const ALL_WHITE_SEMIS = [0, 2, 4, 5, 7, 9, 11];
-const ALL_BLACK_SEMIS = [1, 3, 6, 8, 10];
 
 // Every sthayi now carries all 12 keys. The old per-sthayi subsets existed
 // because the pre-stem-length staff clamped anything past Mandra Ma / Taara Ma
@@ -254,6 +254,9 @@ function wireKeys(keys, press) {
   keys.querySelectorAll('.wkey,.bkey').forEach(k => {
     k.addEventListener('pointerdown', e => {
       e.preventDefault();
+      const { midi, semi, oct } = k.dataset;
+      const note = midi ? noteName(+midi) : `${TONE_LETTER[semi]} ${SECTION_LABEL[oct]}`;
+      recordActivity('note-on', { note, on: 'screen piano' });
       const selectedSym = state.sym;
       const { frequency, noteIndex } = press(k, selectedSym);
       if (noteIndex != null) beginMetronomeEntry();
@@ -271,6 +274,7 @@ function wireKeys(keys, press) {
         if (noteIndex != null) endMetronomeEntry();
         stopSustain(voice);
         k.classList.remove('down');
+        recordActivity('note-off', { note, on: 'screen piano' });
       };
       k.addEventListener('pointerup', release, { once: true });
       k.addEventListener('pointercancel', release, { once: true });

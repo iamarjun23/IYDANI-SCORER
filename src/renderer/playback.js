@@ -12,7 +12,7 @@
 // box follows what you hear rather than running on a clock of its own.
 
 import { state } from './state.js';
-import { SVARAS, TIME_UNITS_PER_BEAT, beatSeconds } from './config.js';
+import { TIME_UNITS_PER_BEAT, beatSeconds } from './config.js';
 import { pluckAt, freqOf, midiNoteOf, heldLength, audioNow, stopSustain, beforeSilence } from './audio.js';
 import {
   deviceSink, sendNoteAt, allNotesOff,

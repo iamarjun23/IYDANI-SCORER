@@ -150,7 +150,7 @@ function showCritical(version) {
   overlay.className = 'lgd-scrim';
   overlay.innerHTML = `<div class="lgd" role="alertdialog" aria-modal="true" style="max-width:380px;display:block;text-align:center;padding:24px">
     <h2 style="margin:0 0 8px;font-size:17px">Required update</h2>
-    <p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:var(--ink-2)">Version ${version} fixes a serious problem. Restart to keep working.</p>
+    <p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:var(--ink-2)">Version ${version} is required. Restart to keep working.</p>
     <button class="mbtn accent" id="btnCriticalUpdate" style="width:100%;justify-content:center;background:#d8513a;border-color:#d8513a">Restart and update</button>
   </div>`;
   // Modal: swallow keys so typing over it does not write notes on the staff.

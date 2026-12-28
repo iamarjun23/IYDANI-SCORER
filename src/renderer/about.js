@@ -35,8 +35,12 @@ function bodyHtml() {
     <div class="abt-art"><img src="${BRAND_LOCKUP}" alt="${APP_NAME} ${APP_DESCRIPTOR}"></div>
     <div class="abt-tag">${APP_TAGLINE}</div>
     <div class="abt-desc">
-      An offline desktop editor for DNG notation — write a score on the staff,
+      A desktop editor for DNG notation — write a score on the staff,
       read it back at true printed size, and play it.
+      It works offline for up to 7 days at a time. When online, it checks for
+      updates and tells DNG Studios that it was opened: your sign-in details, this
+      computer's name, the version and Windows or Mac. If you allowed recording
+      (Help menu), it also sends what you do and play here, your scores and any errors.
     </div>
     ${versionLines()}
     <div class="abt-legal">© ${APP_VENDOR}. All rights reserved.</div>`;

@@ -56,6 +56,8 @@ const DEFAULTS = {
   pageView: true,
   // The right rail's section panel minimized to a strip — see inspector.js.
   railMin: false,
+  // Dark or light — see theme.js.
+  theme: 'dark',
 };
 
 // A value is either one of a fixed list, or checked by a function when it has
@@ -78,6 +80,7 @@ const ALLOWED = {
   sys: ['DNG', 'DNR'],
   pageView: [true, false],
   railMin: [true, false],
+  theme: ['dark', 'light'],
 };
 
 const midiByte = n => (Number.isInteger(n) && n >= 0 && n <= 127 ? n : null);

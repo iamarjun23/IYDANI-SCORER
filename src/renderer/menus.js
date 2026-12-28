@@ -1,14 +1,15 @@
 // Menubar (File / Edit / View / Help) plus the Zoom and Tala
 // pickers that anchor to the toolbar. All of these share one popover.
 
-import { state } from './state.js';
+import { state, setScore } from './state.js';
 import { MENUS, TITLES, INPUT_DELAYS, QUANTIZE_GRIDS, QUANTIZE_STRENGTHS, QUANTIZE_RANGES } from './config.js';
 import { shortcutLabel } from './platform.js';
 import { show, hide, pop } from './popover.js';
-import { undo, redo } from './history.js';
-import { clearAll, clearBars, loadPreset, requantizeTakes } from './score.js';
+import { undo, redo, pushHist } from './history.js';
+import { clearAll, clearBars, presetDoc, requantizeTakes } from './score.js';
 import { downloadJSON, exportSVG } from './io.js';
-import { newDoc, saveDoc, buildTabs } from './tabs.js';
+import { newDoc, openDoc } from './tabs.js';
+import { render } from './notation.js';
 import { toggleTheme } from './theme.js';
 import { openLegend } from './legend.js';
 import { openAbout } from './about.js';
@@ -64,10 +65,6 @@ function setZoom(z, fit = false) {
   document.getElementById('zoomVal').textContent = Math.round(state.zoom * 100) + '%';
 }
 
-// The printed sheet carries no tala caption — the reference header is emblem,
-// rule and tone legend, and metre is stated by T.S. The tala still drives
-// layout, so this stays as the one place a caption would be written if the
-// sheet ever wants one back, and updates the element only if it is there.
 function updateTalaLine() {
   const tala = currentTala();
   // The T.S. button says which metre is selected — the sheet prints only the
@@ -78,9 +75,6 @@ function updateTalaLine() {
   if (btn) btn.title = `Time signature — ${tala.label} (${tala.formula} = ${tsText(tala)})`;
   const lbl = document.getElementById('timeSigLabel');
   if (lbl) lbl.textContent = tala.label === tsText(tala) ? tala.label : `${tsText(tala)} · ${tala.label}`;
-  const el = document.getElementById('talaLine');
-  if (!el) return;
-  el.innerHTML = `${tala.label} &nbsp;=&nbsp; (${tala.formula})`;
 }
 
 // Items that show a state rather than just firing. menuHtml() is rebuilt every
@@ -118,7 +112,7 @@ function doAct(a) {
     case 'newDoc':     newDoc(); break;
     case 'openVarase': openVarasePop(); return;
     case 'save':       downloadJSON(); break;
-    case 'reload':     stopPlay(); if (state.preset) loadPreset(state.preset); break;
+    case 'reload':     stopPlay(); if (state.preset) { pushHist(); setScore(presetDoc(state.preset)); render(); } break;
     case 'exportPdf':  exportPDF(); break;
     case 'exportSvg':  exportSVG(); break;
     case 'exportMp3':  exportMP3(); break;
@@ -173,9 +167,7 @@ export function openVarasePop() {
 
   pop().querySelectorAll('[data-pre]').forEach(el =>
     el.addEventListener('click', () => {
-      loadPreset(el.dataset.pre);
-      saveDoc();
-      buildTabs();
+      openDoc(presetDoc(el.dataset.pre));
       hide();
     }),
   );

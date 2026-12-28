@@ -14,7 +14,7 @@
 import { state } from './state.js';
 import {
   VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, TIME_UNITS_PER_BEAT, SOUND, REST_MAP, DNR_GEOM,
-  SVARAS, SCRIPTS, TONE_LETTER, NOTE_GEOM, semiOf, hasVariant, isFilled, scaleFilled,
+  SCRIPTS, TONE_LETTER, NOTE_GEOM, semiOf, hasVariant, isFilled, scaleFilled,
 } from './config.js';
 import {
   scoreRows, unitAtX, headY, drawNote, isDNR, restMark, ledgerLines,

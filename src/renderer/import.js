@@ -5,33 +5,12 @@
 // conversion and is pure so it can be tested without a DOM.
 
 import { state } from './state.js';
-import { MIN_BPM, MAX_BPM, TIME_UNITS_PER_BEAT } from './config.js';
-import { pushHist } from './history.js';
-import { render, updateSheetMeta } from './notation.js';
+import { TIME_UNITS_PER_BEAT } from './config.js';
+import { openDoc } from './tabs.js';
 import { midiToScore, noteFor, restsFor } from './midi-import.js';
 
-function commit(notes, title, bpm) {
-  pushHist();
-  state.notes = notes;
-  state.bars = [];
-  state.breaks = [];
-  state.lastBreak = null;
-  state.preset = null;
-  // An import replaces the score in this tab; it is no longer the saved file.
-  state.file = '';
-  if (bpm) {
-    state.bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(bpm)));
-    const el = document.getElementById('bpmVal');
-    if (el) el.value = state.bpm;
-    updateSheetMeta();
-  }
-  if (title) {
-    state.title = title;
-    const el = document.getElementById('titleVal');
-    if (el) el.textContent = title;
-  }
-  render();
-}
+// Opens as a new tab; loadDoc() clamps the tempo with the rest of the score.
+const commit = (notes, title, bpm) => openDoc({ notes, title, bpm: bpm || state.bpm });
 
 // ---------- MIDI (Standard MIDI File, format 0 or 1) ----------
 

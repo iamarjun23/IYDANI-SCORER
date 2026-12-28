@@ -183,13 +183,6 @@ export const state = {
   lang: 'en',
   pageView: true,
 
-  // The signed-in person, as the backend describes them, or null when nobody
-  // is. Written only by auth.js, which announces every change as an
-  // 'auth:changed' document event — read it, do not set it. It is NOT part of
-  // a document: it never enters snapshot(), a tab's slice, or the saved .json,
-  // because who was logged in is not a property of the music.
-  user: null,
-
   // metadata
   title: 'Untitled',
   // The name this document was last saved or opened under, extension off. It
@@ -208,19 +201,27 @@ export let activeDoc = 0;
 export function setActiveDoc(i) { activeDoc = i; }
 export function getActiveDoc() { return activeDoc; }
 
+// Everything that belongs to ONE score, with its blank value. Tabs, undo, files,
+// imports and presets all go through scoreOf()/setScore(), so a field added here
+// can neither be lost by one of them nor left over from the score before.
+export const blankScore = () => ({
+  notes: [], bars: [], breaks: [],
+  // Undo has to put the pointer back with the break it names, or undoing a
+  // move leaves the sheet marking a division the break is no longer at.
+  lastBreak: null,
+  raga: null, tonesOff: null, texts: [], boxTakes: {}, boxQ: {},
+});
+
+export function scoreOf(from = state) {
+  const o = blankScore();
+  for (const k in o) o[k] = from[k] ?? o[k];
+  return o;
+}
+
+export function setScore(d) { Object.assign(state, scoreOf(d)); }
+
 export function snapshot() {
-  return JSON.stringify({
-    notes: state.notes, bars: state.bars, breaks: state.breaks,
-    // Undo has to put the pointer back with the break it names, or undoing a
-    // move leaves the sheet marking a division the break is no longer at.
-    lastBreak: state.lastBreak,
-    // The metre decides how big a division is, so changing it re-lays the
-    // whole score — undo has to be able to put it back.
-    tala: state.tala,
-    raga: state.raga || null,
-    tonesOff: state.tonesOff || null,
-    texts: state.texts || [],
-    boxTakes: state.boxTakes || {},
-    boxQ: state.boxQ || {},
-  });
+  // The metre decides how big a division is, so changing it re-lays the
+  // whole score — undo has to be able to put it back.
+  return JSON.stringify({ ...scoreOf(), tala: state.tala });
 }

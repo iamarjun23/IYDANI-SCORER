@@ -16,6 +16,7 @@
 // identical ↵ badges says nothing about which is current. `state.lastBreak`
 // holds that pointer; every mark and every readout below is drawn from it.
 
+import { scrollBehavior } from './platform.js';
 import { state } from './state.js';
 import { pushHist } from './history.js';
 import { render } from './notation.js';
@@ -256,7 +257,7 @@ function reveal() {
   if (state.lastBreak == null) return;
   const rect = document.querySelector(`#score .boxhit[data-ord="${state.lastBreak}"]`);
   const row = rect ? rect.closest('.srow') : document.querySelector('.brkghost');
-  if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (row) row.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
   flash();
 }
 

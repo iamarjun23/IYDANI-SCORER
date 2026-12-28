@@ -10,8 +10,9 @@ printing music in DNG notation.
 
 IYDANI SCORER lets a musician write Carnatic/DNG music on a measured DNG staff,
 hear it played back, and print or export it as a finished sheet. It runs on the
-computer by itself: **no internet connection and no account are needed** to
-write, play, save or print music.
+computer by itself. The first time it opens it asks for your name, email and
+phone, which needs the internet; after that it works offline, and has to go
+online once every 7 days.
 
 ## What works today
 
