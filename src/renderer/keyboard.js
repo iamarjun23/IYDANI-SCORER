@@ -13,7 +13,7 @@ import { lookupKey } from './keybinds.js';
 import { isCapturing } from './keymap.js';
 import { state } from './state.js';
 import {
-  addNote, beginMetronomeEntry, closeMetronomeSilence, deleteLast, endMetronomeEntry, removeNote, removeNotes,
+  addNote, beginMetronomeEntry, closeMetronomeSilence, deleteLast, endMetronomeEntry, joinChord, removeNote, removeNotes,
   startHoldPromotion, stepNotePitch,
 } from './score.js';
 import { selectedIndexes, selectedNoteIndex } from './section.js';
@@ -114,8 +114,9 @@ export function installKeyboard() {
       // Sound FIRST: the key is heard the instant it goes down, and the
       // score catches up on the next frame.
       const voice = startSustain(freqOf(semiOf(m.idx, head), m.oct));
-      closeMetronomeSilence();
-      const noteIndex = addNote(m.idx, {
+      const chord = joinChord({ svaraIndex: m.idx, oct: m.oct, head }, e.timeStamp);
+      if (!chord) closeMetronomeSilence();
+      const noteIndex = chord ? chord.index : addNote(m.idx, {
         playSound: false,
         sym: selectedSym,
         head,
@@ -126,7 +127,7 @@ export function installKeyboard() {
       if (written) beginMetronomeEntry();
       heldVoices.set(e.code, {
         voice,
-        stopPromotion: written ? startHoldPromotion(noteIndex, selectedSym) : () => {},
+        stopPromotion: chord ? chord.stop : written ? startHoldPromotion(noteIndex, selectedSym) : () => {},
         noteIndex,
         written,
       });

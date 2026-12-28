@@ -1,4 +1,4 @@
-import { semiOf } from './config.js';
+import { semiOf, pitchesOf } from './config.js';
 
 const TICKS_PER_QUARTER = 480;
 
@@ -52,8 +52,6 @@ export function buildMidiFile(sequence, options = {}) {
     // metronome, so the file lines up with a DAW click at the same bpm.
     const start = Math.round(units * TICKS_PER_QUARTER);
     if (n.type === 'note' && !n.tie) {
-      const pitch = Math.max(0, Math.min(127,
-        saMidi + semiOf(n.svaraIndex, n.head) + 12 * (Number(n.oct) || 0)));
       // A note is written for its FULL value. Cutting it to 0.92 of that — which
       // this did — leaves a gap before every single onset, puts every duration
       // off the tick grid it was written on (110 ticks where a danta is 120), so
@@ -65,8 +63,12 @@ export function buildMidiFile(sequence, options = {}) {
         Math.round((Number(n.full) || dur) * TICKS_PER_QUARTER));
       // A recorded take carries how hard each key was struck; a typed one does
       // not, and 88 is the level everything sounded at before velocity was kept.
-      const vel = Math.max(1, Math.min(127, Math.round(Number(n.vel) || 88)));
-      attacks.push({ start, nominalEnd, pitch, vel });
+      for (const p of pitchesOf(n)) {
+        const pitch = Math.max(0, Math.min(127,
+          saMidi + semiOf(p.svaraIndex, p.head) + 12 * (Number(p.oct) || 0)));
+        const vel = Math.max(1, Math.min(127, Math.round(Number(p.vel || n.vel) || 88)));
+        attacks.push({ start, nominalEnd, pitch, vel });
+      }
     }
     units += dur;
   }
@@ -74,7 +76,9 @@ export function buildMidiFile(sequence, options = {}) {
   if (!attacks.length) throw new Error('Add at least one note before exporting MIDI.');
   const events = [];
   attacks.forEach((note, index) => {
-    const nextStart = attacks[index + 1]?.start;
+    let next = index + 1;
+    while (attacks[next]?.start === note.start) next += 1;   // the rest of its chord
+    const nextStart = attacks[next]?.start;
     const end = nextStart == null
       ? note.nominalEnd
       : Math.max(note.start + 1, Math.min(note.nominalEnd, nextStart - 1));

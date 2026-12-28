@@ -17,7 +17,7 @@ import {
   isWhiteNote, blackKeyBox, STANDARD_SIZES,
 } from './midi-device.js';
 import {
-  addNote, beginMetronomeEntry, closeMetronomeSilence, endMetronomeEntry, startHoldPromotion,
+  addNote, beginMetronomeEntry, closeMetronomeSilence, endMetronomeEntry, joinChord, startHoldPromotion,
 } from './score.js';
 import { freqOf, freqOfMidi, startSustain, stopSustain } from './audio.js';
 import { recordActivity } from './activity.js';
@@ -89,17 +89,18 @@ function pressSemi(semi, sustain = false, sym = state.sym, oct = sthayiOct()) {
   const prevHead = state.head;
   state.head = BLACK_SET.has(semi) ? 'f' : 'o';
   const svi = SEMI_TO_SVARA[semi];
+  const chord = joinChord({ svaraIndex: svi, oct, head: state.head });
   // Close the silence in front of this note BEFORE writing it, so a rest lands
   // between the two notes instead of after both.
-  closeMetronomeSilence();
+  if (!chord) closeMetronomeSilence();
   // oct comes from the key, not from state.oct: clicking a neighbouring
   // sthayi's key writes in that sthayi and leaves the selected tab alone.
-  const noteIndex = addNote(svi, { playSound: !sustain, sym, oct });
+  const noteIndex = chord ? chord.index : addNote(svi, { playSound: !sustain, sym, oct });
   // Sound the semitone actually pressed. Going back through
   // SVARAS[svi].semi would snap a white R to R1 and play the wrong pitch.
   const freq = freqOf(semi, oct);
   state.head = prevHead;
-  return { frequency: freq, noteIndex };
+  return { frequency: freq, noteIndex, stop: chord?.stop };
 }
 
 // ---- the connected device's keyboard -------------------------------------
@@ -258,11 +259,11 @@ function wireKeys(keys, press) {
       const note = midi ? noteName(+midi) : `${TONE_LETTER[semi]} ${SECTION_LABEL[oct]}`;
       recordActivity('note-on', { note, on: 'screen piano' });
       const selectedSym = state.sym;
-      const { frequency, noteIndex } = press(k, selectedSym);
+      const { frequency, noteIndex, stop } = press(k, selectedSym);
       if (noteIndex != null) beginMetronomeEntry();
       const voice = startSustain(frequency);
-      const stopPromotion = noteIndex == null
-        ? () => {} : startHoldPromotion(noteIndex, selectedSym);
+      const stopPromotion = stop || (noteIndex == null
+        ? () => {} : startHoldPromotion(noteIndex, selectedSym));
       k.classList.add('down');
       k.setPointerCapture?.(e.pointerId);
 

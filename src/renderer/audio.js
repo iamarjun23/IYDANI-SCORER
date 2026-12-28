@@ -8,7 +8,7 @@
 import { state } from './state.js';
 import {
   INSTRUMENT, sampleUrl, SAMPLE_GAIN, RELEASE_SHARE, RELEASE_MAX_SECONDS, REST_RELEASE_SECONDS, RING_MIN_SECONDS,
-  AUDIO_LATENCY_HINT, AUDIO_LATENCY_HINT_OTHER, semiOf, SAMPLE_SUSTAIN_MAX, HELD_FADE_T,
+  AUDIO_LATENCY_HINT, AUDIO_LATENCY_HINT_OTHER, semiOf, pitchesOf, SAMPLE_SUSTAIN_MAX, HELD_FADE_T,
 } from './config.js';
 
 let ctx = null;
@@ -496,10 +496,11 @@ export function stopSustain(voice) {
 }
 
 // True when the note at sequence index `k` is followed by silence — a rest or
-// the end — once its own tied continuations are skipped. See REST_RELEASE_SECONDS.
+// the end — once its own tied continuations, and the rests a tie is held through,
+// are skipped. See REST_RELEASE_SECONDS.
 export function beforeSilence(seq, k) {
   let j = k + 1;
-  while (seq[j]?.n.type === 'note' && seq[j].n.tie) j++;
+  for (let i = j; seq[i] && (seq[i].n.type === 'rest' || seq[i].n.tie); i++) if (seq[i].n.tie) j = i + 1;
   return !seq[j] || seq[j].n.type === 'rest';
 }
 
@@ -526,8 +527,8 @@ export async function renderSequenceOffline(sequence, bpm, clicks = null) {
   for (const [k, item] of sequence.entries()) {
     const n = item.n;
     const dur = Number(n.dur) || 1;
-    if (n.type === 'note' && !n.tie) {
-      const wantedMidi = (state.saMidi ?? 60) + semiOf(n.svaraIndex, n.head) + 12 * n.oct;
+    for (const p of n.type === 'note' && !n.tie ? pitchesOf(n) : []) {
+      const wantedMidi = (state.saMidi ?? 60) + semiOf(p.svaraIndex, p.head) + 12 * p.oct;
       const sourceMidi = nearestSample(wantedMidi);
       const rate = Math.pow(2, (wantedMidi - sourceMidi) / 12) * tuning(sourceMidi);
       const offset = onsets.get(sourceMidi) || 0;

@@ -51,7 +51,7 @@ import {
   REPEAT_DOT_R, REPEAT_DOT_DX, REPEAT_DOT_GAP2, REPEAT_DOT_GAP,
   REPEAT_W, REPEAT_PAIR_SPAN,
   DOT_MULT, DOTTABLE, DOT_R, DOT_GAP, DOT_ROOM,
-  MA_INDEX, M2_TRI_W, M2_TRI_H, TONE_LETTER, semiOf, useRaga, isFilled,
+  MA_INDEX, M2_TRI_W, M2_TRI_H, TONE_LETTER, semiOf, useRaga, isFilled, pitchesOf,
   NOTE_SCALE, NOTE_GEOM, GOLI_R, STEM_LEN, NOTE_INK_W, BAR_W, BAR_H,
   VW, LPAD, RPAD, BX0, USABLE_W, TOPY, GTOP, MAGY, BOTY, STEP,
   SVARA_RUNG, RUNGS_PER_OCTAVE,
@@ -199,7 +199,8 @@ export function padRests(remainingUnits, used = 0) {
 // the right of the goli, so a dotted glyph is given DOT_ROOM more cell.
 function glyphW(note) {
   const sound = note.type === 'rest' ? (REST_MAP[note.sym] || 'bindu') : note.sym;
-  return (GLYPH_W_OF[sound] || GLYPH_W) + (note.dot ? DOT_ROOM : 0);
+  const wide = GLYPH_W_OF[sound] || GLYPH_W;
+  return (note.chord ? Math.max(wide, chordWide(note)) : wide) + (note.dot ? DOT_ROOM : 0);
 }
 
 // ---------- layout ----------
@@ -416,12 +417,13 @@ export function slurEnd(notes, i) {
   for (let j = i + 1; j < notes.length; j++) if (notes[j].type === 'note' && --k === 0) return j;
   return -1;
 }
-// A TIE: arced to the very next symbol, a note of the same pitch. It plays as
-// one held note; any other arc is a slur, drawn only.
+// A TIE: arced to the next note (or chord), of the same pitch. It plays as one held
+// note, through any rest between: a key played live leaves a small gap before the
+// next. Any other arc is a slur, drawn only.
+const sounds = n => pitchesOf(n).map(p => 12 * p.oct + semiOf(p.svaraIndex, p.head)).sort((a, b) => a - b).join();
 export const isTie = (notes, i) => {
-  const a = notes[i], b = notes[i + 1];
-  return a?.slur === 1 && b?.type === 'note' && a.type === 'note' && a.oct === b.oct
-    && semiOf(a.svaraIndex, a.head) === semiOf(b.svaraIndex, b.head);
+  const a = notes[i], b = a?.slur === 1 ? notes[slurEnd(notes, i)] : null;
+  return !!b && a.type === 'note' && sounds(a) === sounds(b);
 };
 
 export function scoreRows(notes = state.notes, bars = state.bars,
@@ -520,11 +522,13 @@ export function scoreRows(notes = state.notes, bars = state.bars,
   };
 
   // Tie chains: the head's one attack rings for the whole chain.
-  const tiedIn = notes.map((_, i) => i > 0 && isTie(notes, i - 1));
+  const tiedIn = [];
   const chain = notes.map(n => n.dur);
   // (A note marked `tie` in a reopened file is the rest of a split note: same chain.)
   for (let i = notes.length - 2; i >= 0; i--) {
-    if (isTie(notes, i) || (notes[i + 1].tie && notes[i + 1].type === 'note')) chain[i] = Number(notes[i].dur) + Number(chain[i + 1]);
+    let end = notes[i + 1].tie && notes[i + 1].type === 'note' ? i + 1 : -1;
+    if (isTie(notes, i)) tiedIn[end = slurEnd(notes, i)] = true;
+    if (end > 0) chain[i] = notes.slice(i, end).reduce((d, n) => d + Number(n.dur), 0) + Number(chain[end]);
   }
   notes.forEach((note, index) => {
     let left = unitsOf(note);
@@ -780,6 +784,15 @@ export function scoreRows(notes = state.notes, bars = state.bars,
     if (pos && rows[pos.row]) rows[pos.row].bars.push({ ...bar, x: pos.x, playUnit: unit });
   });
 
+  // Chord numerals stand on the clock too, centred over the symbol sounding there.
+  rows.forEach(r => { r.numerals = []; });
+  (state.numerals || []).forEach(({ unit, deg }) => {
+    const row = rows.find(r => r.boxes.some(b => unit >= b.at && unit < b.at + cap));
+    if (!row) return;
+    const e = row.boxes.flatMap(b => b.entries).find(x => unit >= x.at && unit < x.at + x.units);
+    row.numerals.push({ unit, deg, x: e ? e.x + e.w / 2 : unitPos(rows, unit).x + NUMERAL_W / 2 });
+  });
+
   // --- 6. repeat spans ---
   // The stretch of staff one open/close pair covers, cut into a rect per row.
   // They are drawn transparent and lit by repeats.js on hover or selection, so
@@ -986,16 +999,25 @@ export function noteGlyph(x, y, sound, filled, dir = 1, dot = false, tip = null,
   const goliR = GOLI_R * K;
   const tipY = tip != null ? tip : y - dir * (goliR + STEM_LEN);
 
-  // NOTE_INK_W is already in staff units (0.3mm), so it is NOT scaled by K.
-  const inkW = NOTE_INK_W.toFixed(3);
-
   // The stem starts at the EDGE of the head, not its centre. A hollow goli is
   // transparent — the staff and ledger lines have to run through it, which is
   // the whole point — so it can no longer be relied on to cover a stem foot
   // drawn under it. Files/OCTAVES NOTES PLACMENT.svg stops every stem one head
   // short of centre for the same reason. This also makes STEM_LEN literal: the
   // drawn segment from head edge to tip is exactly the specified 0.54cm.
-  let out = stemAndSign(x, stemFoot(y, dir, triangle), tipY, dir, sound, ink);
+  let out = stemAndSign(x, stemFoot(y, dir, triangle), tipY, dir, sound, ink)
+    + noteHead(x, y, filled, triangle, ink);
+
+  if (dot) {
+    const cx = x + goliR + (DOT_GAP + DOT_R) * K;
+    out += `<circle cx="${cx.toFixed(2)}" cy="${y}" r="${px(DOT_R)}" fill="${ink}"/>`;
+  }
+  return out;
+}
+
+export function noteHead(x, y, filled, triangle, ink = STAFF.noteInk) {
+  const K = NOTE_SCALE;
+  const inkW = NOTE_INK_W.toFixed(3);
   // The notehead. M2 draws a triangle INSTEAD of the goli — same centre, same
   // ink — so nothing else about the glyph has to change: the stem still runs to
   // this point — it just stops at the apex or the base instead of the rim.
@@ -1012,16 +1034,9 @@ export function noteGlyph(x, y, sound, filled, dir = 1, dot = false, tip = null,
     const pts = `${(x - tw / 2).toFixed(2)},${base.toFixed(2)} `
               + `${(x + tw / 2).toFixed(2)},${base.toFixed(2)} `
               + `${x.toFixed(1)},${apex.toFixed(2)}`;
-    out += `<polygon points="${pts}" fill="${filled ? ink : 'none'}" stroke="${ink}" stroke-width="${inkW}" stroke-linejoin="round"/>`;
-  } else {
-    out += `<circle cx="${x.toFixed(1)}" cy="${y}" r="${px(GOLI_R)}" fill="${filled ? ink : 'none'}" stroke="${ink}" stroke-width="${inkW}"/>`;
+    return `<polygon points="${pts}" fill="${filled ? ink : 'none'}" stroke="${ink}" stroke-width="${inkW}" stroke-linejoin="round"/>`;
   }
-
-  if (dot) {
-    const cx = x + goliR + (DOT_GAP + DOT_R) * K;
-    out += `<circle cx="${cx.toFixed(2)}" cy="${y}" r="${px(DOT_R)}" fill="${ink}"/>`;
-  }
-  return out;
+  return `<circle cx="${x.toFixed(1)}" cy="${y}" r="${(GOLI_R * K).toFixed(2)}" fill="${filled ? ink : 'none'}" stroke="${ink}" stroke-width="${inkW}"/>`;
 }
 
 // The svara's name written beside its goli, for the Legend toggle. It is the
@@ -1124,10 +1139,14 @@ export function dnrLetter(svi, head) {
 // The letter as drawn, and the room it takes. The widths are estimates (nothing
 // here can measure text): the widest Latin capital, and an Indic letter with its
 // vowel sign and number. In a cell narrower than that the letter shrinks.
+function dnrWide(n) {
+  const { text, sub } = dnrLetter(n.svaraIndex, n.head);
+  return text.charCodeAt(0) > 127 ? (sub ? 27 : 20) : 15;
+}
 function dnrHead(x, n, ink, cell = Infinity) {
   const { text, sub } = dnrLetter(n.svaraIndex, n.head);
   const indic = text.charCodeAt(0) > 127;
-  const wide = indic ? (sub ? 27 : 20) : 15;
+  const wide = dnrWide(n);
   const k = Math.min(1, cell / wide);
   const size = (indic ? DNR_SIZE_INDIC : DNR_SIZE) * k;
   const { base } = DNR_GEOM[dnrOct(n.svaraIndex, n.oct)];
@@ -1139,9 +1158,170 @@ function dnrHead(x, n, ink, cell = Infinity) {
   };
 }
 
+// ---------- chords ----------
+//
+// Measured off the author's keyboard BOOK 02 (pp. 33, 34, 43-48, 53).
+//
+// DNG: the golis stand at their own heights on ONE stem, which runs between them and
+// on from the outer one to the tip, where the one curl or bar is. It hangs when the
+// MIDDLE of the chord is on or above the white/green line: Ma+Da hangs, Ga+Pa rises.
+// Golis too close to stack (a step apart, or a svara's two tones on one rung) stand
+// beside the column. The chukki is on every head.
+//
+// DNR: the letters of a sthayi stand side by side, low to high, centred on the stem;
+// another sthayi's letters stand at their own height. One chukki after each line.
+const HEAD_COL = 2 * GOLI_R * NOTE_SCALE + NOTE_INK_W;
+const isM2Head = p => p.svaraIndex === MA_INDEX && isFilled(p.svaraIndex, p.head);
+
+function chordShape(n) {
+  if (isDNR()) {
+    const lines = [-1, 0, 1].map(oct => ({
+      oct,
+      ps: pitchesOf(n).filter(p => dnrOct(p.svaraIndex, p.oct) === oct)
+        .sort((a, b) => semiOf(a.svaraIndex, a.head) - semiOf(b.svaraIndex, b.head)),
+    })).filter(l => l.ps.length);
+    const top = DNR_GEOM[lines[lines.length - 1].oct], low = DNR_GEOM[lines[0].oct];
+    // A taara letter over a lower one: its own stem would hang through that letter,
+    // so it rises from the top instead.
+    const out = lines.length > 1 && top.dir < 0;
+    const foot = out ? 2 * top.mid - top.base - 3 : top.foot;
+    const { dir, tip } = out ? { dir: 1, tip: foot - STEM_LEN } : top;
+    return { lines, dir, foot, tip, far: dir < 0 ? top.mid : low.mid,
+      top: Math.min(2 * top.mid - top.base, tip), bottom: Math.max(low.base, tip) };
+  }
+  const r = GOLI_R * NOTE_SCALE;
+  const heads = pitchesOf(n).map(p => ({ p, y: noteY(p.svaraIndex, p.oct) })).sort((a, b) => b.y - a.y);
+  const last = {};   // column -> height of the last head put in it
+  for (const h of heads) {
+    h.col = [0, 1, -1, 2, -2].find(c => !(last[c] - h.y < 2 * r)) ?? 3;
+    last[h.col] = h.y;
+  }
+  const low = heads[0], high = heads[heads.length - 1];
+  const dir = (low.y + high.y) / 2 <= GTOP ? -1 : 1;
+  const near = dir === 1 ? high : low;
+  // The outer head's own stem, unless on its own it would point the other way.
+  const own = stemPointsDown(near.p.svaraIndex, near.p.oct) ? -1 : 1;
+  const tip = own === dir ? stemTip(near.p.svaraIndex, near.p.oct) : near.y - dir * (r + STEM_LEN);
+  return { heads, dir, tip, far: dir < 0 ? high.y : low.y,
+    top: Math.min(high.y - r, tip), bottom: Math.max(low.y + r, tip) };
+}
+
+// What a chord takes across, centred on its stem.
+function chordWide(n) {
+  const { lines, heads } = chordShape(n);
+  if (lines) return Math.max(...lines.map(l => l.ps.reduce((w, p) => w + dnrWide(p), 0)));
+  return (2 * Math.max(...heads.map(h => Math.abs(h.col))) + 1) * HEAD_COL;
+}
+
+// Does the note's stem hang, and the height of its head furthest from the stem's tip.
+const hangs = n => (n.chord ? chordShape(n).dir < 0 : stemDown(n.svaraIndex, n.oct));
+
+function chordLetters(x, n, ink, cell = Infinity) {
+  return chordShape(n).lines.map(({ oct, ps }) => {
+    const wide = ps.map(dnrWide);
+    const all = wide.reduce((a, b) => a + b, 0);
+    const k = Math.min(1, cell / all);
+    let at = x - all * k / 2;
+    const svg = ps.map((p, i) => {
+      const w = wide[i] * k;
+      at += w;
+      return dnrHead(at - w / 2, p, ink, w).svg;
+    }).join('');
+    const r = DOT_R * NOTE_SCALE;
+    return svg + (n.dot ? `<circle cx="${(at + 2 + r).toFixed(2)}" cy="${DNR_GEOM[oct].mid}" r="${r.toFixed(2)}" fill="${ink}"/>` : '');
+  }).join('');
+}
+
+function drawChord(x, n, sound, ink, cell) {
+  const c = chordShape(n);
+  if (c.lines) return stemAndSign(x, c.foot, c.tip, c.dir, sound, ink) + chordLetters(x, n, ink, cell);
+  const column = c.heads.filter(h => !h.col);
+  const near = c.dir === 1 ? column[column.length - 1] : column[0];
+  let out = stemAndSign(x, stemFoot(near.y, c.dir, isM2Head(near.p)), c.tip, c.dir, sound, ink);
+  column.slice(1).forEach((h, i) => {
+    const y1 = stemFoot(column[i].y, 1, isM2Head(column[i].p)), y2 = stemFoot(h.y, -1, isM2Head(h.p));
+    if (y1 > y2) out += `<line x1="${x.toFixed(1)}" y1="${y1.toFixed(2)}" x2="${x.toFixed(1)}" y2="${y2.toFixed(2)}" stroke="${ink}" stroke-width="${NOTE_INK_W.toFixed(3)}"/>`;
+  });
+  const cols = c.heads.map(h => h.col);
+  const r = GOLI_R * NOTE_SCALE;
+  const dotX = x + Math.max(...cols) * HEAD_COL + r + (DOT_GAP + DOT_R) * NOTE_SCALE;
+  const nameX = x + Math.min(...cols) * HEAD_COL - r - 3;
+  for (const { p, y, col } of c.heads) {
+    const m2 = isM2Head(p);
+    out += noteHead(x + col * HEAD_COL, y, isFilled(p.svaraIndex, p.head) && !m2, m2, ink);
+    if (n.dot) out += `<circle cx="${dotX.toFixed(2)}" cy="${y}" r="${(DOT_R * NOTE_SCALE).toFixed(2)}" fill="${ink}"/>`;
+    if (state.showNames) {
+      out += `<text x="${nameX.toFixed(1)}" y="${(y + NAME_SIZE * 0.35).toFixed(1)}" font-family="Arial, Helvetica, sans-serif"`
+        + ` font-size="${NAME_SIZE}" font-weight="700" text-anchor="end" fill="${STAFF.noteInk}">`
+        + `${TONE_LETTER[semiOf(p.svaraIndex, p.head) % 12]}</text>`;
+    }
+  }
+  return out;
+}
+
+// The ledger lines of a note, or of every head of a chord, each line once.
+export function noteLedgers(x, n) {
+  if (!n.chord) return ledgerLines(x, n.svaraIndex, n.oct);
+  const all = chordShape(n).heads.map(h => ledgerLines(x + h.col * HEAD_COL, h.p.svaraIndex, h.p.oct)).join('');
+  return [...new Set(all.match(/<line[^>]*>/g))].join('');
+}
+
+// ---------- chord numerals ----------
+//
+// A degree in a rounded box above the staff. BOOK 02's box is 57 px by 32 on a staff
+// 60 px high (42 units), 43 px clear of the top line. Capitals are drawn: strokes
+// between two bars, as the book letters them. One height for the whole row, pushed up
+// by whatever under a box reaches higher.
+const NUMERAL_W = 40;
+const NUMERAL_H = 22;
+const NUMERAL_GAP = 30;
+function numeralTop(row) {
+  const under = x => row.numerals.some(v => Math.abs(LPAD + v.x - x) < NUMERAL_W / 2 + GOLI_R * NOTE_SCALE);
+  const tops = row.boxes.flatMap(b => b.entries)
+    .filter(e => e.note.type === 'note' && under(LPAD + e.x + e.w / 2)).map(e => glyphSpan(e.note).top);
+  slurArcs(row).forEach(a => {
+    if (a.bow < 0 && row.numerals.some(v => LPAD + v.x > a.x0 - NUMERAL_W / 2 && LPAD + v.x < a.x1 + NUMERAL_W / 2)) {
+      tops.push(Math.min(a.y0, a.y1) + a.bow / 2);
+    }
+  });
+  return Math.min(TOPY - NUMERAL_GAP, ...tops.map(t => t - 3)) - NUMERAL_H;
+}
+
+export function numeralMark(x, top, deg, ink = STAFF.noteInk, paper = 'none') {
+  const cy = top + NUMERAL_H / 2;
+  const dim = deg.endsWith('°');
+  const core = dim ? deg.slice(0, -1) : deg;
+  const half = 5.5;                       // half the height of a capital
+  const line = d => `<path d="${d}" fill="none" stroke="${ink}" stroke-width="1.7" stroke-linejoin="round"/>`;
+  let out = `<rect x="${(x - NUMERAL_W / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${NUMERAL_W}" height="${NUMERAL_H}" rx="8" fill="${paper}" stroke="${ink}" stroke-width="1"/>`;
+  let w;
+  if (core === core.toUpperCase()) {
+    const wide = c => (c === 'V' ? 8.5 : 4.4);
+    w = [...core].reduce((a, c) => a + wide(c), 0);
+    let at = x - w / 2;
+    const f = v => v.toFixed(1);
+    for (const c of core) {
+      out += line(c === 'V' ? `M${f(at + 0.9)} ${f(cy - half)}L${f(at + 4.25)} ${f(cy + half)}L${f(at + 7.6)} ${f(cy - half)}`
+        : `M${f(at + 2.2)} ${f(cy - half)}V${f(cy + half)}`);
+      at += wide(c);
+    }
+    for (const y of [cy - half, cy + half]) out += line(`M${f(x - w / 2 - 1)} ${f(y)}H${f(x + w / 2 + 1)}`);
+  } else {
+    w = core.length * 5;
+    out += `<text x="${x.toFixed(1)}" y="${(cy + 5.2).toFixed(1)}" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="${ink}">${core}</text>`;
+  }
+  if (dim) out += `<circle cx="${(x + w / 2 + 3.6).toFixed(1)}" cy="${(cy - half + 0.6).toFixed(1)}" r="1.8" fill="none" stroke="${ink}" stroke-width="1"/>`;
+  return out;
+}
+// The same mark for a palette tile.
+export const numeralSVG = deg => `<svg width="40" height="22" viewBox="-21 -1 42 24" aria-hidden="true">${numeralMark(0, 0, deg, 'currentColor')}</svg>`;
+// Where one lands on a row that has none yet (the drop ghost).
+export const NUMERAL_TOP = TOPY - NUMERAL_GAP - NUMERAL_H;
+
 // One written note as the sheet shows it, in either system. `cell` is the room
 // it has across, which only a letter has to mind.
 export function drawNote(x, n, sound, ink = STAFF.noteInk, cell = Infinity) {
+  if (n.chord) return drawChord(x, n, sound, ink, cell);
   if (isDNR()) {
     const g = DNR_GEOM[dnrOct(n.svaraIndex, n.oct)];
     const letter = dnrHead(x, n, ink, cell);
@@ -1190,7 +1370,7 @@ function noteSpanOf(svi, oct) {
   return { top, bottom };
 }
 
-function glyphSpan(n) { return noteSpanOf(n.svaraIndex, n.oct); }
+function glyphSpan(n) { return n.chord ? chordShape(n) : noteSpanOf(n.svaraIndex, n.oct); }
 
 // Vertical extent of one row. A row is only as tall as what it holds: one
 // staying inside ROW_TOP..ROW_BOT comes out at exactly that, while a row
@@ -1212,6 +1392,7 @@ export function rowExtent(row) {
     yMin = Math.min(yMin, Math.min(y0, y1) + Math.min(0, bow / 2) - 2);
     yMax = Math.max(yMax, Math.max(y0, y1) + Math.max(0, bow / 2) + 2);
   });
+  if (row.numerals?.length) yMin = Math.min(yMin, numeralTop(row) - 4);
   return { yMin, yMax, height: yMax - yMin };
 }
 
@@ -1229,7 +1410,7 @@ export function slurArcs(row) {
     const eb = b == null ? null : entries.find(e => e.index === b);
     const from = [ea, eb].find(isNote);
     if (!from) return [];
-    const up = stemDown(from.note.svaraIndex, from.note.oct);
+    const up = hangs(from.note);
     const s = up ? -1 : 1;                       // screen direction away from the staff
     const past = up ? Math.min : Math.max;
     const at = e => past(up ? glyphSpan(e.note).top - JOIN_GAP : glyphSpan(e.note).bottom + JOIN_GAP,
@@ -1531,9 +1712,10 @@ function rowSVG(row, hl, at, interactive = true) {
   // and read as a line drawn through the notation rather than over it.
   const joinClear = GOLI_R * NOTE_SCALE + JOIN_GAP;
   const joinY = e => {
-    const y = headY(e.note.svaraIndex, e.note.oct);
+    const chord = e.note.chord && chordShape(e.note);
+    const y = chord ? chord.far : headY(e.note.svaraIndex, e.note.oct);
     // Only DNG's flip is at the magic line: a madhya letter stands above it.
-    return (dnr ? stemDown(e.note.svaraIndex, e.note.oct) : y < MAGY)
+    return (dnr || chord ? hangs(e.note) : y < MAGY)
       ? Math.min(y - joinClear, TOPY - joinClear)
       : Math.max(y + joinClear, BOTY + joinClear);
   };
@@ -1637,18 +1819,32 @@ function rowSVG(row, hl, at, interactive = true) {
       const bw = Math.max(0, x0 + e.w - bx);
       const fill = isFilled(n.svaraIndex, n.head) ? ink : 'none';
       s += `<g ${glyphAttrs(e)} data-held="1">`
-        + (e.tie ? '' : dnr ? dnrHead(hx, n, ink).svg : ledgerLines(hx, n.svaraIndex, n.oct)
-          + `<circle cx="${hx.toFixed(2)}" cy="${y}" r="${r.toFixed(2)}" fill="${fill}"`
-          + ` stroke="${ink}" stroke-width="${NOTE_INK_W.toFixed(3)}"/>`)
+        + (e.tie ? '' : dnr ? (n.chord ? chordLetters(hx, n, ink) : dnrHead(hx, n, ink).svg)
+          : noteLedgers(hx, n) + (n.chord
+            ? chordShape(n).heads.map(h => noteHead(hx + h.col * HEAD_COL, h.y, isFilled(h.p.svaraIndex, h.p.head) && !isM2Head(h.p), isM2Head(h.p), ink)).join('')
+            : `<circle cx="${hx.toFixed(2)}" cy="${y}" r="${r.toFixed(2)}" fill="${fill}"`
+              + ` stroke="${ink}" stroke-width="${NOTE_INK_W.toFixed(3)}"/>`))
         + `<rect class="holdbar" x="${bx.toFixed(2)}" y="${(y - HOLD_BAR_H / 2).toFixed(2)}"`
         + ` width="${bw.toFixed(2)}" height="${HOLD_BAR_H}" rx="${HOLD_BAR_H / 2}"`
         + ` fill="${STAFF.playInk}" fill-opacity="0.55"/></g>`;
       return;
     }
     const sound = NOTE_GEOM[n.sym] ? n.sym : 'bindu';
-    if (!dnr) s += ledgerLines(x, n.svaraIndex, n.oct);
-    s += `<g ${glyphAttrs(e)}${active ? ' data-active="1"' : ''}>${drawNote(x, n, sound, ink, e.w - 2)}</g>`;
+    if (!dnr) s += noteLedgers(x, n);
+    // A chord takes a click anywhere down its stem, not only on a head.
+    const c = interactive && n.chord && chordShape(n);
+    const hit = c ? `<rect x="${(x - HEAD_COL / 2).toFixed(1)}" y="${c.top.toFixed(1)}" width="${HEAD_COL.toFixed(1)}" height="${(c.bottom - c.top).toFixed(1)}" fill="transparent"/>` : '';
+    s += `<g ${glyphAttrs(e)}${active ? ' data-active="1"' : ''}>${hit}${drawNote(x, n, sound, ink, e.w - 2)}</g>`;
   });
+
+  if (row.numerals?.length) {
+    const top = numeralTop(row);
+    // White behind it, or the dotted octave rule runs through the letters.
+    row.numerals.forEach(v => {
+      const art = numeralMark(LPAD + v.x, top, v.deg, STAFF.noteInk, '#fff');
+      s += interactive ? `<g class="numeral" data-unit="${v.unit}">${art}</g>` : art;
+    });
+  }
 
   // Hit areas for the Break tool — one per division, carrying the box ordinal
   // a break is stored against. They go down LAST so a click in break mode

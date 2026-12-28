@@ -85,7 +85,7 @@ export function closeDoc(i) {
   saveDoc();
   const d = docs[i];
   // The autosave forgets a closed tab too, so this is the last chance to keep it.
-  if ((d.notes.length || d.texts?.length)
+  if ((d.notes.length || d.texts?.length || d.numerals?.length)
     && !confirm(`Close "${tabLabel(d)}"? Anything not saved to a file is lost.`)) return;
   docs.splice(i, 1);
   const a = getActiveDoc();

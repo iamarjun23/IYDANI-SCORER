@@ -53,7 +53,7 @@ assert.equal(state.title, 'File');
 // Undo carries every per-score field.
 saveDoc();
 assert.deepEqual(Object.keys(JSON.parse(snapshot())).sort(),
-  ['bars', 'boxQ', 'boxTakes', 'breaks', 'lastBreak', 'notes', 'raga', 'tala', 'texts', 'tonesOff']);
+  ['bars', 'boxQ', 'boxTakes', 'breaks', 'lastBreak', 'notes', 'numerals', 'raga', 'tala', 'texts', 'tonesOff']);
 
 // Somebody else's file: no markup gets through, no unreadable pitch is drawn.
 const d = safeScore({

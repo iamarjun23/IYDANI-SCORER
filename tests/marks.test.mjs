@@ -1,8 +1,8 @@
-// The 14 expression marks: all present, drawn in ink only, and kept by a load.
+// The expression marks: all present, drawn in ink only, and kept by a load.
 import assert from 'node:assert/strict';
 import { MARKS, markSVG, safeScore } from '../src/renderer/config.js';
 
-assert.equal(Object.keys(MARKS).length, 14);
+assert.equal(Object.keys(MARKS).length, 16);
 for (const [k, m] of Object.entries(MARKS)) {
   assert.ok(m.kn && m.en, `${k} has both names`);
   assert.ok(!/white|#fff/i.test(m.svg), `${k} is never painted white`);

@@ -6,7 +6,7 @@ import {
   DOT_MULT, ENTRY_BEAT_MS, HOLD_CAP_BEATS, HOLD_TICK_UNITS, SOUND, REST_MAP,
   beatSeconds,
   PRESETS, PRESET_BPM, TITLES, TIME_UNITS_PER_BEAT, semiOf,
-  isFilled, hasVariant, SVARA_RUNG, QUANTIZE_GRIDS, QUANTIZE_STRENGTHS, QUANTIZE_RANGES, DOTTABLE,
+  isFilled, hasVariant, pitchesOf, MAX_CHORD, SVARA_RUNG, QUANTIZE_GRIDS, QUANTIZE_STRENGTHS, QUANTIZE_RANGES, DOTTABLE,
 } from './config.js';
 import { pushHist, updateUndoButtons } from './history.js';
 import { pluck, freqOf } from './audio.js';
@@ -209,6 +209,88 @@ export function addNote(svi, {
   return index;
 }
 
+// ---- chords ----------------------------------------------------------------
+//
+// A chord is one note with more pitches on it (config.js pitchesOf()).
+
+const semisOf = p => 12 * p.oct + semiOf(p.svaraIndex, p.head);
+
+// Write a note's other pitches: one of each, six in all, no list when none is left.
+function setChord(note, list) {
+  const seen = new Set([semisOf(note)]);
+  const chord = list.filter(p => !seen.has(semisOf(p)) && seen.add(semisOf(p))).slice(0, MAX_CHORD - 1);
+  if (chord.length) note.chord = chord; else delete note.chord;
+}
+
+// Its other pitches once its own goes to (svaraIndex, oct): each the same number of
+// svaras along. Null when that would take one of them off the three sthayis.
+export function shiftedChord(note, svaraIndex, oct) {
+  const steps = oct * 7 + svaraIndex - stepOf(note);
+  const out = (note.chord || []).map(p => {
+    const s = stepOf(p) + steps;
+    const svi = ((s % 7) + 7) % 7;
+    return { ...p, svaraIndex: svi, oct: Math.floor(s / 7), head: hasVariant(svi) ? p.head : 'o' };
+  });
+  return out.every(p => p.oct >= -1 && p.oct <= 1) ? out : null;
+}
+const offStaff = () => { scoreHint('That would take a note of the chord off the staff.'); return false; };
+
+export function addToChord(index, { svaraIndex, oct, head, vel = null }) {
+  const note = state.notes[index];
+  if (note?.type !== 'note') return false;
+  const p = { svaraIndex, oct, head, ...(vel == null ? {} : { vel }) };
+  if (pitchesOf(note).some(q => semisOf(q) === semisOf(p))) return false;
+  if (pitchesOf(note).length >= MAX_CHORD) { scoreHint(`A chord holds ${MAX_CHORD} notes.`); return false; }
+  pushHist();
+  setChord(note, [...(note.chord || []), p]);
+  state.preset = null;
+  render();
+  return true;
+}
+
+// Take pitch `k` (of pitchesOf) out. The last one left is the note itself.
+export function removeFromChord(index, k) {
+  const note = state.notes[index];
+  if (!note?.chord || !pitchesOf(note)[k]) return false;
+  pushHist();
+  const rest = [...note.chord];
+  if (k) rest.splice(k - 1, 1);
+  else {
+    const { svaraIndex, oct, head, vel } = rest.shift();
+    Object.assign(note, { svaraIndex, oct, head }, vel == null ? {} : { vel });
+  }
+  setChord(note, rest);
+  state.preset = null;
+  render();
+  return true;
+}
+
+// A key went down: does it belong to a chord? Asked before closeMetronomeSilence(),
+// which would end the note it joins. Null: no, write a note of its own.
+//   - keys pressed within CHORD_MS of the first, that one still down, are one chord,
+//     and it lasts until the last of them comes up;
+//   - with the Chord tile on (state.chordPick) every key joins the picked note, and
+//     nothing is written or held (index null).
+const CHORD_MS = 50;
+let press = null;       // the last note key: { note, index, at, keys, stop }
+let pressStamp = null;  // when the key being handled went down
+const keyUp = (p, at) => { p.keys -= 1; if (!p.keys) p.stop(at); };
+export function joinChord(p, pressedAt) {
+  pressStamp = keyAt(pressedAt);
+  if (state.chordPick) {
+    if (state.chordPick() < 0) scoreHint('Write a note first, then add the rest of its chord.');
+    else addToChord(state.chordPick(), p);
+    return { index: null, stop: () => {} };
+  }
+  const first = press;
+  if (!first?.keys || state.countingIn || state.notes[first.index] !== first.note
+    || pressStamp - first.at > CHORD_MS) return null;
+  first.keys += 1;
+  setChord(first.note, [...(first.note.chord || []), p]);
+  renderSoon();
+  return { index: first.index, stop: at => keyUp(first, at) };
+}
+
 // A held key's EXACT length, in dantas. The head is the largest glyph that
 // fits and `dur` is the whole hold, so 11 dantas is drawn bindu + praya + danta
 // (the layout's greedy walk) and plays 11 dantas — nothing is rounded away.
@@ -390,6 +472,7 @@ function pitchChanges(note, svaraIndex, oct) {
   const o = Number(oct);
   if (!Number.isInteger(svi) || svi < 0 || svi > 6) return false;
   if (!Number.isInteger(o) || o < -1 || o > 1) return false;
+  if (!shiftedChord(note, svi, o)) return offStaff();
   return note.svaraIndex !== svi || note.oct !== o;
 }
 
@@ -397,12 +480,14 @@ function applyPitch(note, svaraIndex, oct) {
   const svi = Number(svaraIndex);
   const o = Number(oct);
   if (!pitchChanges(note, svi, o)) return false;
+  const chord = shiftedChord(note, svi, o);
   note.svaraIndex = svi;
   note.oct = o;
   // A notehead the new svara cannot take is dropped rather than carried: Sa
   // and Pa have no lowered form, so a filled goli dragged onto one would be
   // drawn as a variant and sounded as the natural.
   if (!hasVariant(svi) && note.head === 'f') note.head = 'o';
+  setChord(note, chord);
   return true;
 }
 
@@ -610,10 +695,15 @@ function pasteSection(at) {
   while (i < notes.length && u < end) u += unitsOfNote(notes[i++]);
   if (u < end) notes.push(...padRests(end - u, u % TIME_UNITS_PER_BEAT));  // after the last section
   notes.splice(u < end ? notes.length : i, 0, ...clip.items.map(n => ({ ...n })));
+  // After commit() has taken the undo snapshot, so undo puts them back too.
+  commit(notes);
   // Marks and breaks after the paste move with the music.
-  state.bars = (state.bars || []).map(b => (b.unit >= end ? { ...b, unit: b.unit + len } : b));
+  const later = b => (b.unit >= end ? { ...b, unit: b.unit + len } : b);
+  state.bars = (state.bars || []).map(later);
+  state.numerals = (state.numerals || []).map(later);
   state.breaks = (state.breaks || []).map(o => (o >= end / cap ? o + len / cap : o));
-  return commit(notes);
+  render();
+  return true;
 }
 
 // Alt+↑/↓: the note at `index` one svara higher or lower, sounded so the move
@@ -623,7 +713,7 @@ export function stepNotePitch(index, dir) {
   if (!note || note.type !== 'note') return false;
   const to = stepRung(note.svaraIndex, note.oct, dir);
   if (!to || !setNotePitch(index, to.svaraIndex, to.oct)) return false;
-  pluck(freqOf(semiOf(note.svaraIndex, note.head), note.oct));
+  pitchesOf(note).forEach(p => pluck(freqOf(semiOf(p.svaraIndex, p.head), p.oct)));
   return true;
 }
 
@@ -639,6 +729,7 @@ export function setNoteHead(index, head) {
   if (isFilled(note.svaraIndex, note.head) === (h === 'f')) return false;
   pushHist();
   note.head = h;
+  setChord(note, note.chord || []);   // it may now be a pitch the chord already has
   state.preset = null;
   render();
   return true;
@@ -710,7 +801,10 @@ export function placeAt(item, unit, from = null) {
     if (!moving || moving.type !== 'note') return false;
     const start = unitsBefore(from);
     const len = unitsOfNote(moving);
+    const chord = shiftedChord(moving, item.svaraIndex, item.oct);
+    if (!chord) return offStaff();
     put = { ...moving, svaraIndex: item.svaraIndex, oct: item.oct, head: item.head };
+    setChord(put, chord);
     // Dropped back on itself: only the pitch can change, nothing moves.
     if (u >= start && u <= start + len) {
       if (put.svaraIndex === moving.svaraIndex && put.oct === moving.oct
@@ -822,8 +916,10 @@ export function deleteRow(i) {
   pushHist();
   keepArcs(state.notes, keep);
   state.notes.splice(0, state.notes.length, ...keep);
-  state.bars = (state.bars || []).filter(b => b.unit < from || b.unit >= to)
+  const closeUp = marks => (marks || []).filter(b => b.unit < from || b.unit >= to)
     .map(b => (b.unit >= to ? { ...b, unit: b.unit - removed } : b));
+  state.bars = closeUp(state.bars);
+  state.numerals = closeUp(state.numerals);
   const gone = last.ord - first.ord + 1;
   state.breaks = (state.breaks || []).filter(o => o < first.ord || o > last.ord)
     .map(o => (o > last.ord ? o - gone : o));
@@ -840,7 +936,10 @@ export function deleteRow(i) {
 export function setRaga(r, tonesOff = null) {
   pushHist();
   for (const n of state.notes) {
-    if (n.type === 'note' && n.head !== 'o' && n.head !== 'f') n.head = isFilled(n.svaraIndex, n.head) ? 'f' : 'o';
+    if (n.type !== 'note') continue;
+    const fixed = p => (isFilled(p.svaraIndex, p.head) ? 'f' : 'o');
+    n.head = fixed(n);
+    if (n.chord) n.chord = n.chord.map(p => ({ ...p, head: fixed(p) }));
   }
   state.raga = r;
   state.tonesOff = tonesOff;
@@ -893,7 +992,7 @@ export function groupRoom(indexes, delta, steps) {
   const dir = Math.sign(delta);
   let d = 0;
   while (d !== delta && free(d + dir)) d += dir;
-  const pitches = indexes.map(i => stepOf(state.notes[i]));
+  const pitches = indexes.flatMap(i => pitchesOf(state.notes[i]).map(stepOf));
   return {
     delta: d,
     steps: Math.max(-7 - Math.min(...pitches), Math.min(13 - Math.max(...pitches), steps)),
@@ -986,6 +1085,17 @@ export function removeNote(index) {
 // Callers with no timestamp (the on-screen piano, the letter keys) pass
 // nothing and are measured at the call, as before.
 export function startHoldPromotion(index, initialSym = state.sym, pressedAt) {
+  const p = {
+    note: state.notes[index], index, keys: 1,
+    at: pressStamp ?? keyAt(pressedAt),
+    stop: promoteHold(index, initialSym, pressedAt),
+  };
+  pressStamp = null;
+  press = p;
+  return at => keyUp(p, at);   // other keys may have joined it: joinChord()
+}
+
+function promoteHold(index, initialSym, pressedAt) {
   // Nothing to do in fixed mode. addNote() has ALREADY written the selected
   // symbol, so the note is finished the moment it is entered: no growth
   // record, no clock, and a release handler with nothing to finalize. Note
@@ -1636,6 +1746,30 @@ export function stopMetronomeEntry() {
   ensureHoldPromotionClock();
 }
 
+// ---- chord numerals: { unit, deg }, one to a place on the clock ----
+
+// Write `deg` at `unit`; the same one again takes it off, and so does null.
+export function setNumeral(unit, deg) {
+  const at = Math.max(0, Math.round(Number(unit) || 0));
+  const old = (state.numerals || []).find(v => v.unit === at);
+  const put = deg && old?.deg !== deg;
+  if (!old && !put) return false;
+  pushHist();
+  state.numerals = [...(state.numerals || []).filter(v => v !== old), ...(put ? [{ unit: at, deg }] : [])];
+  render();
+  return true;
+}
+
+// Dropped on another one, it takes that one's place.
+export function moveNumeral(from, to) {
+  const v = (state.numerals || []).find(x => x.unit === from);
+  if (!v || from === to) return false;
+  pushHist();
+  state.numerals = [...state.numerals.filter(x => x.unit !== from && x.unit !== to), { ...v, unit: to }];
+  render();
+  return true;
+}
+
 // A repeat is placed as a PAIR, by two clicks of the armed tool or by one
 // drag. An open never arrives alone: an unmatched brace draws perfectly and
 // plays nothing, so the close comes with it, and either end can be dragged
@@ -1704,6 +1838,7 @@ export function clearAll() {
   pushHist();
   state.notes  = [];
   state.bars   = [];
+  state.numerals = [];
   state.breaks = [];
   state.selBar = null;
   state.preset = null;

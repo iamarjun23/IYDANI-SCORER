@@ -18,7 +18,7 @@ import {
   deviceSink, sendNoteAt, allNotesOff,
   clockSink, sendClockAt, sendClockStart, sendClockStop,
 } from './midi-out.js';
-import { semiOf } from './config.js';
+import { semiOf, pitchesOf } from './config.js';
 import { render, renderPlayhead, expandScore } from './notation.js';
 import { resolveMark } from './repeat-model.js';
 import {
@@ -129,11 +129,7 @@ function setPlayIcon(playing) {
 // The part of the sequence inside [from, to) on the clock — the divisions
 // selected on the sheet. Repeats inside the part still repeat.
 function partOf(seq, { from, to }) {
-  const part = seq.filter(it => it.at >= from && it.at < to);
-  // A part can open on the tail of a note carried in from the division before;
-  // it has no attack of its own, so give it one or the part opens silent.
-  if (part[0]?.n.tie) part[0] = { ...part[0], n: { ...part[0].n, tie: false, full: part[0].n.dur } };
-  return part;
+  return seq.filter(it => it.at >= from && it.at < to);
 }
 
 export function startPlay(range = null, seq = null, start = 0) {
@@ -141,6 +137,13 @@ export function startPlay(range = null, seq = null, start = 0) {
   seq = seq || (range ? partOf(buildPlaySeq(), range) : buildPlaySeq());
   if (start >= seq.length) start = 0;
   if (!seq.length) return;
+  // A run can open on the tail of a held note, or on a rest it is held through:
+  // the tail has no attack of its own, so give it one or the run opens silent.
+  const first = seq.findIndex((it, k) => k >= start && it.n.type === 'note');
+  if (seq[first]?.n.tie) {
+    seq = seq.slice();
+    seq[first] = { ...seq[first], n: { ...seq[first].n, tie: false, full: seq[first].n.dur } };
+  }
   state.playing = true;
   setPlayIcon(true);
   // Follow again from the top, whatever the last run ended up scrolled to: a
@@ -200,7 +203,6 @@ export function startPlay(range = null, seq = null, start = 0) {
       // time but must not sound a second attack. The one attack it does get
       // rings for the joined length (`full`), not just the head's share.
       if (n.type === 'note' && !n.tie) {
-        const semi = semiOf(n.svaraIndex, n.head);
         // The WRITTEN length. audio.js holds the note for exactly this and
         // rings it out afterwards, so what is passed here is the value on the
         // page and not the value plus its tail — see strike().
@@ -209,18 +211,21 @@ export function startPlay(range = null, seq = null, start = 0) {
         // playing the same line together is a chorus, not a louder note.
         // deviceSink() is false when no output port exists, so unplugging the
         // piano mid-score falls back to the samples rather than going silent.
-        if (deviceSink()) {
+        const toDevice = deviceSink();
+        for (const p of pitchesOf(n)) {
+          const semi = semiOf(p.svaraIndex, p.head);
+          if (!toDevice) {
+            const voice = pluckAt(freqOf(semi, p.oct), secs, when, beforeSilence(seq, next));
+            if (voice) voices.push(voice);
+            continue;
+          }
           // The written value: the ring-out is a property of a decaying
           // sample, and asking the instrument to hold the note that much
           // longer would blur every run. `vel` is what was actually
           // played, defaulting to a normal strike for notes that never carried
           // one (typed, clicked, or played on a keyboard with no sensor).
-          const beat = beatSeconds(state.bpm);
-          sendNoteAt(midiNoteOf(semi, n.oct), n.vel || 100, when,
+          sendNoteAt(midiNoteOf(semi, p.oct), p.vel || n.vel || 100, when,
             (n.full || n.dur || 1) * beat);
-        } else {
-          const voice = pluckAt(freqOf(semi, n.oct), secs, when, beforeSilence(seq, next));
-          if (voice) voices.push(voice);
         }
       }
       times[next] = when;
@@ -366,8 +371,6 @@ export function togglePlay() {
   const seq = buildPlaySeq();
   const start = seq.findIndex(it => it.at >= from);
   if (start < 0) return startPlay();
-  // Same as partOf(): a tied tail starting the run needs an attack of its own.
-  if (seq[start].n.tie) seq[start] = { ...seq[start], n: { ...seq[start].n, tie: false, full: seq[start].n.dur } };
   startPlay(null, seq, start);
 }
 

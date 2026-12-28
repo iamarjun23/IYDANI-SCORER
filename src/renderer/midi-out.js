@@ -111,7 +111,9 @@ export function sendNoteAt(midi, velocity, audioWhen, seconds) {
   const on = perfTimeFor(audioWhen);
   // A floor on the sounded length: a zero-length note-off can land in the same
   // millisecond as its note-on and some engines then swallow the note.
-  const off = on + Math.max(30, seconds * 1000);
+  // Let go just before the written end: the same note struck again starts on that
+  // very millisecond, and a note-off landing after its note-on cuts it silent.
+  const off = on + Math.max(30, seconds * 1000 - 10);
   try {
     o.send([0x90 | CH, n, v], { time: on });
     o.send([0x80 | CH, n, 0], { time: off });

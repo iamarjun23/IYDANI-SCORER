@@ -64,13 +64,13 @@ import { state } from './state.js';
 import {
   SCRIPTS, SVARA_LETTER, SVARA_RUNG, TIME_UNITS_PER_BEAT,
   MA_INDEX, SOUND, DOT_MULT, DOTTABLE, SVARA_TONES, TONE_LETTER,
-  isFilled, hasVariant, QUANTIZE_STRENGTHS, QUANTIZE_RANGES,
+  isFilled, hasVariant, pitchesOf, semiOf, QUANTIZE_STRENGTHS, QUANTIZE_RANGES,
 } from './config.js';
 import { isGroupStart, boxUnits, countUnits } from './timesig.js';
 import {
   setNoteDuration, setNoteHead, setNotePitch, moveNote, nudgeNote, nudgeRoom,
   copyItem, copyNotes, copySection, paste,
-  removeNote, removeNotes, moveNotes, groupRoom, quantizeRange, scoreHint,
+  removeNote, removeNotes, removeFromChord, moveNotes, groupRoom, quantizeRange, scoreHint,
   beginBoxTake, boxTakeOn, pickTake, dropTake, recordingAt, recordedBeats,
 } from './score.js';
 import { startMetronome, stopMetronome } from './metronome.js';
@@ -100,11 +100,14 @@ const unitsToBeats = u => u / TIME_UNITS_PER_BEAT;
 
 const svaraName = n => (SCRIPTS[state.lang] || SCRIPTS.en)[n.svaraIndex] || '?';
 
+// A chord by all of its notes: Sa+Ga.
+const chordName = n => pitchesOf(n).map(svaraName).join('+');
+
 // A note is named WITH its sthayi wherever it is named in words. On the roll
 // itself the band it sits in already says it, so a block carries the svara only.
 const partName = n => (n.type === 'rest'
   ? 'Rest'
-  : `${svaraName(n)} · ${STHAYI[n.oct] || ''}`);
+  : `${chordName(n)} · ${STHAYI[n.oct] || ''}`);
 
 // The sheet's own three noteheads, so a block is read the way its glyph is:
 // hollow natural, filled lowered, triangle M2.
@@ -346,6 +349,20 @@ function blockHTML(p, boxAt, cap, sel) {
     + '</div>';
 }
 
+// The other notes of a chord: blocks of the same length on their own lanes. They
+// follow the note they belong to; a press on one selects it.
+function chordHTML(p, boxAt, cap, sel) {
+  const rel = p.at - boxAt;
+  return (p.note.chord || []).map(q => {
+    const filled = isFilled(q.svaraIndex, q.head);
+    const m2 = filled && q.svaraIndex === MA_INDEX;
+    return '<div class="roll-blk chord' + (p === sel || inGroup(p) ? ' sel' : '') + (filled ? ' var' : '') + (m2 ? ' m2' : '')
+      + '" data-part="' + p.i + '" data-left="' + pctOf(rel, cap) + '" title="' + titleOf(p) + '" style="left:' + pctOf(rel, cap)
+      + '%;width:' + pctOf(Math.min(p.units, cap - rel), cap) + '%;top:' + rowOfLane(laneOf(q.svaraIndex, q.oct)) * LANE_H + 'px">'
+      + '<span class="roll-nm">' + headMark({ filled, m2 }) + ' ' + svaraName(q) + '</span></div>';
+  }).join('');
+}
+
 // Silence gets a lane of its own under the roll rather than being drawn as
 // empty space. A true piano roll would show nothing there — but a written
 // Maguru rest IS score, and one that cannot be seen or reached from this panel
@@ -369,7 +386,7 @@ function restsHTML(rests, boxAt, cap, sel) {
 
 function rollHTML(model, boxAt, sel) {
   const { lanes, notes, rests, cap } = model;
-  const used = new Set(notes.map(p => p.row));
+  const used = new Set(notes.flatMap(p => [p.row, ...(p.note.chord || []).map(q => rowOfLane(laneOf(q.svaraIndex, q.oct)))]));
   // Where the score is sounding, if it is sounding in THIS division. It rides
   // on the same state the staff's own highlight reads, so the line and the
   // recoloured glyph cannot point at different notes.
@@ -385,7 +402,8 @@ function rollHTML(model, boxAt, sel) {
     + `<div class="roll-bands">${bandsHTML()}</div>`
     + `<div class="roll-keys">${keysHTML(lanes, used, sel ? sel.row : null)}</div>`
     + `<div class="roll-track">${gridHTML(lanes, cap)}`
-    + `${notes.map(p => blockHTML(p, boxAt, cap, sel)).join('')}${head}</div>`
+    + notes.map(p => blockHTML(p, boxAt, cap, sel)).join('')
+    + notes.map(p => chordHTML(p, boxAt, cap, sel)).join('') + head + '</div>'
     + '<div class="roll-gut">rest</div>'
     + `<div class="roll-rests">${restsHTML(rests, boxAt, cap, sel)}</div>`
     + '</div>';
@@ -438,7 +456,10 @@ function barHTML(p, empty) {
   });
 
   let head = '';
-  if (n.type !== 'rest') {
+  if (n.chord) {
+    head = '<span class="sed-pair">' + pitchesOf(n).map((q, k) => btn('out' + k,
+      TONE_LETTER[semiOf(q.svaraIndex, q.head) % 12] + OCT_MARK[q.oct] + ' ×', 'Take this note out of the chord')).join('') + '</span>';
+  } else if (n.type !== 'rest') {
     const tone = SVARA_TONES[n.svaraIndex];
     const two = hasVariant(n.svaraIndex);
     const varMark = n.svaraIndex === MA_INDEX ? '△' : '●';
@@ -582,7 +603,7 @@ export function sectionHTML(box, model, cap, nav = {}) {
   const notes = model.notes.length;
   const sel = selectedPart(model.parts);
   const room = freeU > 0 ? beatsText(unitsToBeats(freeU)) + ' free' : 'full';
-  const name = sel && (sel.note.type === 'rest' ? 'Rest' : headMark(sel) + ' ' + svaraName(sel.note));
+  const name = sel && (sel.note.type === 'rest' ? 'Rest' : headMark(sel) + ' ' + chordName(sel.note));
   const lcd = sel
     ? `<b>${name}</b>${lcdText(sel, Number(box.at))}`
     : `${beatsN} beats · ${notes} note${notes === 1 ? '' : 's'} · ${room}`;
@@ -815,6 +836,9 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
     });
   });
 
+  track.querySelectorAll('.roll-blk.chord').forEach(el =>
+    el.addEventListener('pointerdown', () => { pick(parts[Number(el.dataset.part)]); redraw(); }));
+
   // ---- the body: pitch and position, in one gesture ----
   panel.querySelectorAll('.roll-blk.edit').forEach(el => {
     const p = parts[Number(el.dataset.part)];
@@ -929,6 +953,7 @@ export function wireSection(panel, model, boxAt, cap, redraw, go) {
   };
   panel.querySelectorAll('.sed button[data-act]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.beats) setNoteDuration(i, b.dataset.beats);
+    else if (b.dataset.act.startsWith('out')) removeFromChord(i, Number(b.dataset.act.slice(3)));
     else run[b.dataset.act]?.();
   }));
   // The length menu. The panel does not rebuild itself under a focused field

@@ -172,6 +172,7 @@ for (const [midi, row] of Object.entries(INSTRUMENT.cents)) {
   assert.equal(beforeSilence([note(), rest], 0), true, 'note then rest is damped');
   assert.equal(beforeSilence([note()], 0), true, 'the last note is damped');
   assert.equal(beforeSilence([note(), note(true), rest], 0), true, 'a tied note is judged after its tie');
+  assert.equal(beforeSilence([note(), rest, note(true), note()], 0), false, 'held through a rest: judged after its tie');
   assert.equal(beforeSilence([note(), note(true), note()], 0), false, 'and keeps legato into a following note');
 }
 

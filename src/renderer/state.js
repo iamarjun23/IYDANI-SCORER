@@ -209,7 +209,7 @@ export const blankScore = () => ({
   // Undo has to put the pointer back with the break it names, or undoing a
   // move leaves the sheet marking a division the break is no longer at.
   lastBreak: null,
-  raga: null, tonesOff: null, texts: [], boxTakes: {}, boxQ: {},
+  raga: null, tonesOff: null, texts: [], numerals: [], boxTakes: {}, boxQ: {},
 });
 
 export function scoreOf(from = state) {

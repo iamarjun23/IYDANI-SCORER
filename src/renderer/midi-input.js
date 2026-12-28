@@ -35,7 +35,7 @@ import { midiOutputs, allNotesOff, deviceSink } from './midi-out.js';
 import { setSetting } from './settings.js';
 import { SEMI_TO_WRITTEN } from './midi-import.js';
 import {
-  addNote, beginMetronomeEntry, closeMetronomeSilence, endMetronomeEntry, startHoldPromotion,
+  addNote, beginMetronomeEntry, closeMetronomeSilence, endMetronomeEntry, joinChord, startHoldPromotion,
 } from './score.js';
 import {
   freqOf, startSustain, stopSustain, audioNow, audioTimeForPerf, outputLatency,
@@ -961,19 +961,20 @@ export function noteOn(midi, velocity = 64, at) {
   // pluck as well double-strikes every note.
   // Sound FIRST, before any score work, so the key is heard the instant it lands.
   const voice = keySoundsHere() ? startSustain(freqOf(w.semi, w.oct), gain) : null;
-  closeMetronomeSilence(at);
+  const chord = joinChord({ svaraIndex: w.svaraIndex, oct: w.oct, head: w.head }, at);
+  if (!chord) closeMetronomeSilence(at);
   // null until this device has proved it has a velocity sensor — addNote()
   // writes no `vel` at all for null, which is what a note with no dynamic to
   // record is supposed to look like.
   const vel = noteVelocity(velocity);
-  const index = addNote(w.svaraIndex, {
+  const index = chord ? chord.index : addNote(w.svaraIndex, {
     playSound: false, sym, head: w.head, oct: w.oct, vel,
   });
   // null: the tone is switched off in the sheet's legend. The key still sounds
   // and lights; there is just no note to grow and no entry to count as held.
   const on = index != null;
   if (on) beginMetronomeEntry();
-  const stopPromotion = on ? startHoldPromotion(index, sym, at) : () => {};
+  const stopPromotion = chord ? chord.stop : on ? startHoldPromotion(index, sym, at) : () => {};
   held.set(midi, { voice, stopPromotion, semi: w.semi, oct: w.oct, written: on, stale });
   publishHeld();
 

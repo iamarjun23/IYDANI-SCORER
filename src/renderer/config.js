@@ -50,7 +50,8 @@ export const MAX_BPM = 240;
 // writes (a hold stops at HOLD_CAP_BEATS, 64). MAX_REPEAT is what repeatMark()
 // DRAWS — it clamps the dots to 2..4 — so a file asking for x10 used to show
 // four dots and play ten times; now the ink and the sound agree.
-// The 14 expression marks (the user's sheet of 2026-12-18): drawn, placed
+// The expression marks (the user's sheet of 2026-12-18, DARO and ENJO of
+// 2026-12-29): drawn, placed
 // anywhere on the page like free text, never played. Each is the inside of a
 // 24x24 SVG in currentColor; `kn` is the name the sheet gives it.
 const DOT = (x, y, r = 3.2) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor"/>`;
@@ -70,8 +71,16 @@ export const MARKS = {
   katnit: { kn: 'ಕಟ್ ನಿಟ್', en: 'Kat Nit', svg: `<path d="M5 19L12 6l7 13M12 9v10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>` },
   usha: { kn: 'ಉಷಾ', en: 'Usha', svg: `<path d="M22 6L2 12l20 6" ${LN}/>` },
   nisha: { kn: 'ನಿಷಾ', en: 'Nisha', svg: `<path d="M2 6l20 6L2 18" ${LN}/>` },
+  // DARO: go to the beginning. ENJO: stop.
+  daro: { kn: 'ದಾರೊ', en: 'Daro', svg: `<path d="M7.5 21C16 15 17.5 10 16.5 6C15.5 2.5 8.5 2.5 7.5 6C6.5 10 8 15 16.5 21" ${LN}/>` },
+  enjo: { kn: 'ಎಂಜೋ', en: 'Enjo', svg: `<path d="M3 7.5C9 16 14 17.5 18 16.5C21.5 15.5 21.5 8.5 18 7.5C14 6.5 9 8 3 16.5" ${LN}/>` },
 };
 export const markSVG = (key, px) => `<svg width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[key].svg}</svg>`;
+
+// Chord degrees, written in a box above the staff (keyboard BOOK 02): the major
+// chart's seven, then the others the book uses. Shown only, no sound.
+export const NUMERALS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'VII°',
+  'II', 'III', 'iv', 'v', 'VI', 'VII', 'II°'];
 
 export const MAX_NOTE_BEATS = 256;
 export const MAX_REPEAT = 4;
@@ -80,13 +89,26 @@ export function safeScore(d) {
   d.notes = (Array.isArray(d.notes) ? d.notes : []).filter(n => n && typeof n === 'object');
   // A note with no readable pitch cannot be drawn: it becomes a rest, so the
   // notes after it stay where they are. These fields also reach the markup.
+  const pitch = n => {
+    const svi = Number(n?.svaraIndex);
+    if (!num(n?.svaraIndex) || !Number.isInteger(svi) || svi < 0 || svi >= SVARAS.length) return null;
+    return {
+      svaraIndex: svi,
+      oct: Math.max(-1, Math.min(1, Math.round(Number(n.oct)) || 0)),
+      head: ['o', 'f', 'auto'].includes(n.head) ? n.head : 'auto',
+    };
+  };
   for (const n of d.notes) {
-    const svi = Number(n.svaraIndex);
-    if (n.type === 'note' && num(n.svaraIndex) && Number.isInteger(svi) && svi >= 0 && svi < SVARAS.length) {
-      n.svaraIndex = svi;
-      n.oct = Math.max(-1, Math.min(1, Math.round(Number(n.oct)) || 0));
-      if (!['o', 'f', 'auto'].includes(n.head)) n.head = 'auto';
+    const own = n.type === 'note' && pitch(n);
+    if (own) {
+      Object.assign(n, own);
       if (!Object.hasOwn(SOUND, n.sym)) n.sym = 'bindu';
+      const chord = (Array.isArray(n.chord) ? n.chord : []).slice(0, MAX_CHORD - 1).map(p => {
+        const q = pitch(p);
+        if (q && num(p.vel)) q.vel = Math.max(1, Math.min(127, Math.round(Number(p.vel))));
+        return q;
+      }).filter(Boolean);
+      if (chord.length) n.chord = chord; else delete n.chord;
     } else {
       n.type = 'rest';
       if (!Object.hasOwn(REST_MAP, n.sym)) n.sym = 'rest_symbol_1';
@@ -112,6 +134,9 @@ export function safeScore(d) {
     }
   }
   d.breaks = (Array.isArray(d.breaks) ? d.breaks : []).filter(num);
+  d.numerals = (Array.isArray(d.numerals) ? d.numerals : []).slice(0, 2000)
+    .filter(v => v && num(v.unit) && Number(v.unit) >= 0 && NUMERALS.includes(v.deg))
+    .map(v => ({ unit: Math.round(Number(v.unit)), deg: v.deg }));
   // Free text boxes: somebody else's text, capped and typed before it is used.
   d.texts = (Array.isArray(d.texts) ? d.texts : []).slice(0, 200)
     .filter(t => t && typeof t === 'object' && num(t.x) && num(t.y)
@@ -289,6 +314,14 @@ export function semiOf(svaraIndex, head) {
   if (!tone) return sv ? sv.semi : 0;
   return isFilled(svaraIndex, head) && tone.variant != null ? tone.variant : tone.natural;
 }
+
+// A CHORD is one note with more pitches on it: `n.chord = [{ svaraIndex, oct,
+// head, vel? }]`. One length, one place in time, so nothing that counts time knows
+// about chords. Everything that draws or sounds a note asks here for all of its
+// pitches, its own first. The list is always replaced, never edited in place:
+// copies of a note (takes, the clipboard) share it.
+export const MAX_CHORD = 6;
+export const pitchesOf = n => (n.chord ? [n, ...n.chord] : [n]);
 
 // ---------- The instrument: recorded note samples ----------
 //

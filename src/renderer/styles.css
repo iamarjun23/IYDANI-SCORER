@@ -1266,6 +1266,11 @@ button {
   box-shadow: inset 0 0 0 2px var(--ink)
 }
 
+.roll-blk.chord {
+  opacity: .8;
+  cursor: pointer
+}
+
 .roll-blk.derived {
   opacity: .55
 }
@@ -1549,8 +1554,13 @@ body.brk-flash .brkline {
    reveals its ✕ and tints the stretch it repeats — all by class, because
    render() rewrites the whole sheet and is far too expensive to run on a
    mouseover. */
-.repmark {
+.repmark,
+.numeral {
   cursor: grab
+}
+
+.numeral.sel {
+  filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 5px var(--accent))
 }
 
 body.rep-dragging .repmark {
@@ -2103,6 +2113,7 @@ body.place-mode :is(.sheet, .roll, .roll *) { cursor: crosshair; }
    one the keyboard writes. */
 #soundGrid .glyph.sel:not(.armed) { border-color: transparent; background: none; }
 #soundGrid .glyph.sel .nm { color: var(--accent, #1f6feb); }
+.tgrid .glyph { user-select: none; }   /* a double click puts a tile away */
 .tgrid .glyph.armed { outline: 2px solid var(--accent, #1f6feb); outline-offset: -2px; }
 #markGrid .nm { font-size: 10px; white-space: nowrap; }
 @media print { .ftext.sel, .ftext[contenteditable="true"] { outline: none !important; } }

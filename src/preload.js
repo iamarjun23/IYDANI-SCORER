@@ -8,7 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('hamsleka', {
   platform: process.platform,
   versions: {
-    app: '0.26.0',
+    app: '0.27.0',
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     node: process.versions.node,

@@ -38,7 +38,14 @@ const rows = scoreRows();
 assert.deepEqual(rows[0].slurs, [{ a: 0, b: 3 }], 'the row knows the arc it draws');
 set(N(0), R(), N(0));
 connectNotes(0, 2);
-assert.deepEqual(played(), [[0, 1], [0, 1]], 'a rest between: not a tie');
+assert.deepEqual(played(), [[0, 3]], 'a rest between: still one held note');
+set(N(0), R(), N(1));
+connectNotes(0, 2);
+assert.deepEqual(played(), [[0, 1], [1, 1]], 'two different notes: a slur, both play');
+set({ ...N(0), dur: 7 / 8 }, { ...R(), dur: 1 / 8 }, N(0), N(0), N(1));
+connectNotes(0, 2);
+connectNotes(2, 3);
+assert.deepEqual(played(), [[0, 3], [1, 1]], 'three in a chain, a small gap in it: one attack');
 
 // Deleting an end takes the arc; a note inside shortens it.
 set(N(0), N(1), N(2));

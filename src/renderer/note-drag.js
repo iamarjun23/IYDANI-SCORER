@@ -14,15 +14,17 @@
 import { state } from './state.js';
 import {
   VW, LPAD, STEP, BOTY, SVARA_RUNG, RUNGS_PER_OCTAVE, TIME_UNITS_PER_BEAT, SOUND, REST_MAP, DNR_GEOM,
-  SCRIPTS, TONE_LETTER, NOTE_GEOM, semiOf, hasVariant, isFilled, scaleFilled,
+  SCRIPTS, TONE_LETTER, NOTE_GEOM, MA_INDEX, semiOf, hasVariant, isFilled, scaleFilled, pitchesOf,
 } from './config.js';
 import {
-  scoreRows, unitAtX, headY, drawNote, isDNR, restMark, ledgerLines,
+  scoreRows, unitAtX, headY, drawNote, isDNR, restMark, ledgerLines, noteLedgers, noteHead, numeralMark, NUMERAL_TOP,
 } from './notation.js';
-import { placeAt, fillAt, toggleChukki } from './score.js';
+import {
+  placeAt, fillAt, toggleChukki, addToChord, removeFromChord, shiftedChord, setNumeral, scoreHint,
+} from './score.js';
 import { addMarkAt } from './texts.js';
 import { setBreakTool } from './breaks.js';
-import { rollDrop } from './section.js';
+import { rollDrop, selectedNoteIndex } from './section.js';
 import { pluck, freqOf } from './audio.js';
 
 const CLICK_SLOP = 4;
@@ -89,7 +91,8 @@ function rowGeometry() {
 }
 
 // Where the pointer would drop: a point on the clock, the screen x of that
-// boundary, and (for notes) the snapped pitch.
+// boundary, and (for notes) the snapped pitch. `on` is the symbol under it, for what
+// goes ON a symbol rather than beside it.
 function targetAt(e) {
   const { rows, placed } = drag.geometry;
   if (!placed.length) return null;
@@ -103,9 +106,11 @@ function targetAt(e) {
   const x = Math.max(0, Math.min(best.row.width, (e.clientX - best.rect.left) / best.k - LPAD));
   let unit = null;
   let bx = x;
+  let on = null;
   for (const b of best.row.boxes) {
     for (const en of b.entries) {
       if (x >= en.x && x < en.x + en.w) {
+        on = { index: en.note.type === 'note' ? en.index : null, unit: en.at, x: best.rect.left + (LPAD + en.x + en.w / 2) * best.k };
         // On a rest the note takes the rest's place: it starts where the rest does.
         const after = en.note.type !== 'rest' && x >= en.x + en.w / 2;
         unit = after ? en.at + en.units : en.at;
@@ -118,12 +123,28 @@ function targetAt(e) {
   // A moved note keeps where on it it was grabbed — by the stem, the pitch
   // would otherwise jump to the rung under the pointer.
   const pitch = drag.rest ? null : pitchAtY(y - (drag.grabDy || 0), dropSvara(drag));
-  return { unit, best, x: best.rect.left + (LPAD + bx) * best.k, pitch };
+  return { unit, best, x: best.rect.left + (LPAD + bx) * best.k, pitch, on };
+}
+
+// Where a chord numeral goes: over the symbol under the pointer, or on the beat.
+function numeralSpot(t) {
+  if (t.on) return { ...t, unit: t.on.unit, x: t.on.x };
+  return { ...t, unit: t.unit - (t.unit % TIME_UNITS_PER_BEAT) };
+}
+// The same for a numeral being dragged (numerals.js).
+export function numeralUnitAt(e) {
+  drag = { geometry: rowGeometry(), rest: true };
+  try { const t = overSheet(e) && targetAt(e); return t ? numeralSpot(t).unit : null; } finally { drag = null; }
 }
 
 // Where a palette symbol lands: the open section's roll, or the sheet. A note
 // already on the sheet moves on the sheet only.
 function targetOf(e) {
+  if (drag.chord || drag.num) {
+    const t = overSheet(e) ? targetAt(e) : null;
+    if (drag.num) return t && numeralSpot(t);
+    return t?.on?.index != null ? { ...t, x: t.on.x } : null;
+  }
   if (drag.from == null) {
     const { dur } = SOUND[drag.rest ? REST_MAP[drag.rest] : drag.sym] || SOUND.bindu;
     const t = rollDrop(e.clientX, e.clientY, dur * TIME_UNITS_PER_BEAT, drag.geometry.rows);
@@ -137,13 +158,19 @@ function targetOf(e) {
 const GW = 60;   // ghost width, in row units
 function glyphSVG(t, e) {
   const ink = 'var(--accent, #1f6feb)';
+  if (drag.num) return numeralMark(GW / 2, NUMERAL_TOP, drag.num, ink);
   if (drag.rest) return restMark(GW / 2, drag.rest, ink);
   const { svi, oct } = t.pitch;
+  if (drag.chord) {
+    const f = headFor(svi, e.shiftKey) === 'f', m2 = f && svi === MA_INDEX;
+    return ledgerLines(GW / 2, svi, oct) + noteHead(GW / 2, headY(svi, oct), f && !m2, m2, ink);
+  }
   const src = dragSrc(drag);
   const head = headFor(svi, e.shiftKey, src);
   const sym = NOTE_GEOM[src ? src.sym : drag.sym] ? (src ? src.sym : drag.sym) : 'bindu';
-  return (isDNR() ? '' : ledgerLines(GW / 2, svi, oct))
-    + drawNote(GW / 2, { svaraIndex: svi, oct, head, dot: !!(src && src.dot) }, sym, ink);
+  const chord = src?.chord && shiftedChord(src, svi, oct);
+  const n = { svaraIndex: svi, oct, head, dot: !!(src && src.dot), ...(chord ? { chord } : {}) };
+  return (isDNR() ? '' : noteLedgers(GW / 2, n)) + drawNote(GW / 2, n, sym, ink);
 }
 
 function show(e, t) {
@@ -172,7 +199,7 @@ function show(e, t) {
     nm.style.left = `${(GW / 2) * k + 10}px`;
     if (t.pitch) nm.style.top = `${(headY(t.pitch.svi, t.pitch.oct) - t.best.vy) / t.best.ky - 22}px`;
   }
-  if (drag.rest) { nm.textContent = ''; return; }
+  if (drag.rest || drag.num) { nm.textContent = ''; return; }
   const { svi, oct } = t.pitch;
   const head = headFor(svi, e.shiftKey, dragSrc(drag));
   nm.textContent = `${STHAYI[oct + 1]} ${SCRIPTS.en[svi]} (${TONE_LETTER[semiOf(svi, head)]})`;
@@ -280,11 +307,14 @@ function setArmed(spec, el) {
   armed = spec ? { spec, el } : null;
   armed?.el.classList.add('armed');
   document.body.classList.toggle('place-mode', !!armed);
+  // While the Chord tile is on, a played key joins this note (score.js joinChord).
+  state.chordPick = armed?.spec.chord
+    ? () => (selectedNoteIndex() >= 0 ? selectedNoteIndex() : state.notes.findLastIndex(n => n.type === 'note')) : null;
   if (!armed) clear();
 }
 
 function hover(e) {
-  if (!armed || drag || armed.spec.mark || armed.spec.chukki) return;
+  if (!armed || drag || armed.spec.mark || armed.spec.chukki || (armed.spec.chord && isDNR())) return;
   if (!overSheet(e) && !e.target.closest?.('.roll')) { if (ghost) ghost.style.display = 'none'; return; }
   if (!ghost) {
     ghost = document.createElement('div');
@@ -308,7 +338,22 @@ function placeArmed(e) {
   drag = { ...s, geometry: rowGeometry() };
   let t = null;
   try { t = targetOf(e); } finally { drag = null; }
+  if (s.num) { if (t) setNumeral(t.unit, s.num); return; }
+  if (s.chord) { if (t) toggleHead(t.on.index, t.pitch, e.shiftKey); return; }
   drop(s, t, e);
+}
+
+// The Chord tile on a rung of a note: a head there comes off, an empty rung gets
+// one. ⇧ is the other goli, beside the one already there.
+function toggleHead(index, { svi, oct }, shift) {
+  const all = pitchesOf(state.notes[index]);
+  const here = all.filter(p => p.svaraIndex === svi && p.oct === oct);
+  if (here.length > (shift && hasVariant(svi) ? 1 : 0)) {
+    if (!removeFromChord(index, all.indexOf(here.at(-1)))) scoreHint('Click above or below the note to add another to it.');
+    return;
+  }
+  const head = headFor(svi, shift, here[0]);
+  if (addToChord(index, { svaraIndex: svi, oct, head })) pluck(freqOf(semiOf(svi, head), oct));
 }
 
 export function installNoteDrag() {
@@ -316,7 +361,7 @@ export function installNoteDrag() {
 
   // Taking a symbol puts an armed Layout or Repeat tool away. First, so the
   // press that does it can already be the start of a drag.
-  for (const id of ['soundGrid', 'restGrid', 'markGrid']) {
+  for (const id of ['soundGrid', 'restGrid', 'markGrid', 'numGrid']) {
     document.getElementById(id).addEventListener('pointerdown', e => {
       if (state.tool && e.button === 0 && e.target.closest('.glyph')) setBreakTool(false);
     });
@@ -328,11 +373,14 @@ export function installNoteDrag() {
     const spec = el && specOf(el);
     if (spec && !state.tool) setArmed(e.detail > 1 ? null : spec, el);
   });
-  armFrom('soundGrid', el => (el.dataset.chukki ? { chukki: true }
+  armFrom('numGrid', el => (el.dataset.num ? { num: el.dataset.num } : null));
+  armFrom('soundGrid', el => (el.dataset.chukki ? { chukki: true } : el.dataset.chord ? { chord: true }
     : el.dataset.snd ? { sym: el.dataset.snd, head: el.dataset.head } : null));
   armFrom('restGrid', el => (el.dataset.rest ? { rest: el.dataset.rest } : null));
   armFrom('markGrid', el => (el.dataset.mark ? { mark: el.dataset.mark } : null));
   document.querySelector('.sheet').addEventListener('click', e => {
+    // In DNR height does not say which svara, so a click picks the note and keys add to it.
+    if (armed?.spec.chord && isDNR() && e.detail < 2) return;
     // The second click may land on the mark the first one placed, so it is not let through.
     if (!armed || state.playing || (e.detail < 2 && e.target.closest('.ftext'))) return;
     e.stopPropagation();
@@ -342,7 +390,7 @@ export function installNoteDrag() {
   // The section's roll takes an armed symbol too. The press is kept from the roll,
   // or it would drag or deselect the block under it. Marks belong to the page.
   const roll = document.getElementById('inspectBody');
-  const mine = e => armed && !armed.spec.mark && !state.playing
+  const mine = e => armed && !armed.spec.mark && !armed.spec.chord && !armed.spec.num && !state.playing
     && e.target.closest('.roll-track, .roll-rests');
   roll.addEventListener('pointerdown', e => {
     if (e.button === 0 && mine(e)) { e.stopPropagation(); e.preventDefault(); }

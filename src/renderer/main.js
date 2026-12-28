@@ -27,6 +27,7 @@ import { wireAbout } from './about.js';
 import { installBreakTool } from './breaks.js';
 import { installRepeatTool } from './repeats.js';
 import { installNoteDrag } from './note-drag.js';
+import { installNumerals } from './numerals.js';
 import { loadTalas, registerTala, allTalas } from './timesig.js';
 import { loadSettings } from './settings.js';
 import { loadSamples } from './audio.js';
@@ -210,6 +211,7 @@ function init() {
   installBreakTool();
   installRepeatTool();
   installNoteDrag();
+  installNumerals();
   wireTimeSigDialog();
   installKeymapUI();
   installMidiUI();

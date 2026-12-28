@@ -3,9 +3,9 @@
 
 import { state } from './state.js';
 import {
-  SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP, SVARA_TONES, SVARAS, MARKS, markSVG,
+  SOUND, TONE_LETTER, TONE_MARK, SYM_FILE, REST_MAP, SVARA_TONES, SVARAS, MARKS, markSVG, NUMERALS,
 } from './config.js';
-import { repeatGlyphSVG, render, isDNR, dnrLetter, drawNote } from './notation.js';
+import { repeatGlyphSVG, render, isDNR, dnrLetter, drawNote, numeralSVG } from './notation.js';
 import { glyphTile } from './legend.js';
 import { dropSvara } from './note-drag.js';
 import { deleteRow, connectNotes, setRaga } from './score.js';
@@ -238,6 +238,10 @@ export function buildPalettes() {
     + `<div class="glyph" data-chukki="1" title="Chukki — drag onto a note or rest: half as long again (drag again to take it off). Danta takes none.">
       <span class="art"><svg width="20" height="34" viewBox="0 0 20 34"><circle cx="10" cy="17" r="4" fill="currentColor"/></svg></span>
       <span class="nm" data-i18n="Chukki">Chukki</span>
+    </div>
+    <div class="glyph" data-chord="1" title="Chord — click, then click above or below a note on the sheet to add a note to it; click a goli to take it off (⇧ for the other goli). While this is on, keys you play join the selected note. Double-click to stop. Keys pressed together make a chord without it.">
+      <span class="art"><svg width="20" height="34" viewBox="0 0 20 34" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2v13M10 22v2"/><circle cx="10" cy="18.5" r="3.5"/><circle cx="10" cy="27.5" r="3.5"/></svg></span>
+      <span class="nm" data-i18n="Chord">Chord</span>
     </div>`;
   paintSounds();
   document.addEventListener('score:rendered', paintSounds);   // DNG/DNR, language, last svara
@@ -253,7 +257,13 @@ export function buildPalettes() {
       <span class="nm" data-i18n="${s[1]}">${s[1]}</span>
     </div>`).join('');
 
-  // The 14 expression marks: shown only, no sound. Click one, then the page.
+  // Chord numerals: shown only, no sound. Click one, then over a note.
+  document.getElementById('numGrid').innerHTML = NUMERALS.map(d =>
+    `<div class="glyph" data-num="${d}" title="${d} — click, then click over a note to write it above the staff. The same again takes it off. Double-click to stop.">
+      <span class="art">${numeralSVG(d)}</span>
+    </div>`).join('');
+
+  // The expression marks: shown only, no sound. Click one, then the page.
   document.getElementById('markGrid').innerHTML = Object.entries(MARKS).map(([k, m]) =>
     `<div class="glyph" data-mark="${k}" title="${m.en} (${m.kn}) — click, then click the page to place it. Double-click to stop.">
       <span class="art">${markSVG(k, 24)}</span>
